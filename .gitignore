@@ -1,0 +1,8 @@
+dist/
+dist-prueba/
+paquete/
+/RadioSnowRunner.zip
+datos/
+datos-prueba/
+*.viejo
+*.nuevo

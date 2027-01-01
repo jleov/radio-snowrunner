@@ -1,0 +1,39 @@
+﻿RADIO DE AUTO PARA SNOWRUNNER
+Para Windows 10 u 11.
+
+EMPEZAR
+1) Descomprimí toda la carpeta donde quieras (no dentro del juego).
+2) Abrí RadioSnowRunner.exe y después el juego.
+   Si Windows avisa que no conoce el programa: Más información > Ejecutar de
+   todas formas.
+3) Si tenías el mod de radio viejo (dinput8.dll y bass.dll en Sources\Bin),
+   sacalo: usa las mismas teclas.
+
+TUS RADIOS EN LOS BOTONES 1 AL 10
+- Tocar un número: escuchar esa radio.
+- Mantenerlo apretado 1 segundo: guardar ahí la radio que está sonando.
+- «+ Agregar radio»: buscá por nombre o país, o pegá un enlace. También sirve
+  la página donde se escucha la radio.
+- «Tus radios»: elegir el botón de cada una, escucharla o quitarla.
+
+TECLAS
+F9 o LB + RB   agrandar o achicar la radio
+F6 / F8        anterior / siguiente
+F7             pausa
+F10            radio, YouTube Music o Spotify
+RePág / AvPág  volumen
+La cámara se detecta sola: en cabina suena fuerte, afuera menos.
+F11            cambiar a mano entre cabina y afuera
+
+Mientras jugás queda chica y transparente en una esquina. En «Ajustes» se
+cambia el lugar, el tamaño y la transparencia, o se oculta.
+
+
+ACTUALIZAR
+En «Ajustes», tocá «Buscar actualizaciones» y después «Instalar». Tus radios y
+tu cuenta se conservan.
+https://github.com/jleov/radio-snowrunner
+
+Para cerrarla: clic derecho en su ícono, al lado del reloj.
+Spotify tiene que estar instalado en la PC.
+Tu música y tus radios quedan en la carpeta «datos»: no la compartas.

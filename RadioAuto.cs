@@ -1,0 +1,405 @@
+// Radio de auto para SnowRunner: ventana encima del juego, sin tocar sus archivos.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Windows.Media.Control;
+
+static class Programa {
+  public const string Version = "1.0.0"; // la cambia publicar.ps1
+  public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
+  public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [STAThread] static void Main(string[] a) {
+    Prueba = a.Contains("--prueba"); Visible = a.Contains("--visible"); Chica = a.Contains("--chica");
+    if (Prueba) Datos = Path.Combine(Base, "datos-prueba");
+    var it = a.FirstOrDefault(x => x.StartsWith("--intento=")); if (it != null) int.TryParse(it.Substring(10), out Intento);
+    using (var unica = new Mutex(false, Prueba ? "RadioAutoPrueba" : "RadioAutoSnowRunner")) {
+      bool nuevo; try { nuevo = unica.WaitOne(Intento > 0 ? 10000 : 0); } catch (AbandonedMutexException) { nuevo = true; }
+      if (!nuevo) { MessageBox.Show("La radio ya está abierta. Apretá F9 en el juego para verla.", "Radio"); return; }
+      SetProcessDPIAware(); Actualizador.Limpiar();
+      Directory.CreateDirectory(Datos);
+      ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+      ServicePointManager.DefaultConnectionLimit = 20;
+      Application.EnableVisualStyles();
+      Application.ThreadException += (s, e) => Log(e.Exception.ToString());
+      Application.Run(new Radio());
+    }
+  }
+  public static void Log(string t) { try { File.AppendAllText(Path.Combine(Datos, "registro.txt"), DateTime.Now.ToString("s") + " " + t + "\r\n"); } catch { } }
+}
+
+class Servidor {
+  TcpListener l; // 8791 es el puerto que conoce el Deck Celu
+  public int Puerto;
+  public Func<string, string, bool> Orden; public Func<string> Cfg; public volatile string Estado = "{}", Tapa = "", Lista = "{}"; public Action<int, string> Titulo;
+  public Servidor() { for (int i = 0; ; i++) try { l = new TcpListener(IPAddress.Loopback, 8791); l.Start(); break; } catch (SocketException) { // al reabrirse, la anterior puede tardar en soltarlo
+      if (Programa.Intento > 0 && i < 25 && !Programa.Prueba) { Thread.Sleep(200); continue; } l = new TcpListener(IPAddress.Loopback, 0); l.Start(); break; }
+    Puerto = ((IPEndPoint)l.LocalEndpoint).Port; new Thread(Escuchar) { IsBackground = true }.Start(); }
+  void Escuchar() { while (true) { var c = l.AcceptTcpClient(); new Thread(() => { try { Atender(c); } catch { } finally { c.Close(); } }) { IsBackground = true }.Start(); } }
+  static void Cab(Stream s, string estado, string tipo, long largo) {
+    var b = Encoding.ASCII.GetBytes("HTTP/1.1 " + estado + "\r\nContent-Type: " + tipo + "\r\nCache-Control: no-store\r\nConnection: close\r\n" + (largo >= 0 ? "Content-Length: " + largo + "\r\n" : "") + "\r\n");
+    s.Write(b, 0, b.Length);
+  }
+  static void Mandar(Stream s, string tipo, byte[] b) { Cab(s, "200 OK", tipo, b.Length); s.Write(b, 0, b.Length); }
+  void Atender(TcpClient c) {
+    c.ReceiveTimeout = 5000; c.SendTimeout = 60000;
+    var s = c.GetStream(); var r = new StreamReader(s, Encoding.ASCII);
+    var pedido = (r.ReadLine() ?? "").Split(' '); var ruta = pedido[1].Split('?')[0]; bool deck = false;
+    string h, host = ""; while (!string.IsNullOrEmpty(h = r.ReadLine())) if (h.StartsWith("Host:", StringComparison.OrdinalIgnoreCase)) host = h.Substring(5).Trim(); else if (h.StartsWith("X-Radio:", StringComparison.OrdinalIgnoreCase)) deck = true;
+    if (host != "127.0.0.1:" + Puerto) { Cab(s, "403 Forbidden", "text/plain", 0); return; }
+    if (ruta == "/") Mandar(s, "text/html; charset=utf-8", File.ReadAllBytes(Path.Combine(Programa.Base, "ui", "index.html")));
+    else if (ruta == "/cabina.js") Mandar(s, "text/javascript; charset=utf-8", File.ReadAllBytes(Path.Combine(Programa.Base, "ui", "cabina.js")));
+    else if (ruta == "/cfg") Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Cfg()));
+    else if (ruta == "/estado" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Estado));
+    else if (ruta == "/lista" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Lista));
+    else if (ruta == "/tapa" && deck) Mandar(s, "text/plain", Encoding.UTF8.GetBytes(Tapa));
+    else if (ruta == "/orden" && pedido[0] == "POST" && deck) { // el encabezado propio impide que una página web mande órdenes
+      var q = System.Web.HttpUtility.ParseQueryString(pedido[1].Contains("?") ? pedido[1].Substring(pedido[1].IndexOf('?') + 1) : "");
+      Cab(s, Orden(q["op"] ?? "", q["v"] ?? "") ? "200 OK" : "503 Service Unavailable", "text/plain", 0);
+    }
+    else if (ruta == "/probar" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(Probar(System.Web.HttpUtility.ParseQueryString(pedido[1].Substring(pedido[1].IndexOf('?') + 1))["u"] ?? "", 0))));
+    else if (ruta.StartsWith("/s/")) Radio(s, int.Parse(ruta.Substring(3)));
+    else Cab(s, "404 Not Found", "text/plain", 0);
+  }
+  // Dice si un enlace es audio directo, una lista (.m3u/.pls) o la página de una radio
+  static object Probar(string u, int vuelta) {
+    Uri x; if (!Uri.TryCreate(u, UriKind.Absolute, out x) || (x.Scheme != "http" && x.Scheme != "https")) return new { ok = false, error = "Ese enlace no es válido." };
+    try {
+      var q = (HttpWebRequest)WebRequest.Create(x); q.UserAgent = "Mozilla/5.0 RadioAuto/1.0"; q.Timeout = 12000; q.ReadWriteTimeout = 8000;
+      using (var p = (HttpWebResponse)q.GetResponse()) using (var e = p.GetResponseStream()) {
+        var tipo = (p.ContentType ?? "").ToLowerInvariant(); var nombre = p.Headers["icy-name"] ?? "";
+        try {
+          bool lista = tipo.Contains("mpegurl") || tipo.Contains("scpls") || x.AbsolutePath.EndsWith(".m3u") || x.AbsolutePath.EndsWith(".pls") || x.AbsolutePath.EndsWith(".m3u8");
+          if (!lista && !tipo.Contains("html")) {
+            if (tipo.StartsWith("audio/") || tipo.Contains("ogg")) return new { ok = true, url = u, nombre };
+            return new { ok = false, error = "Ese enlace no es de audio ni la página de una radio." };
+          }
+          var b = new byte[65536]; var t = Encoding.UTF8.GetString(b, 0, Lleno(e, b, b.Length));
+          if (lista) {
+            if (t.Contains("#EXT-X-")) return new { ok = false, error = "Ese tipo de enlace (.m3u8) no se puede usar. Pegá el de la página donde se escucha la radio." };
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"https?://\S+");
+            return m.Success && vuelta < 2 ? Probar(m.Value, vuelta + 1) : new { ok = false, error = "La lista no tiene ninguna radio adentro." };
+          }
+          var ti = System.Text.RegularExpressions.Regex.Match(t, @"<title[^>]*>([^<]*)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+          return new { ok = true, web = true, url = u, nombre = WebUtility.HtmlDecode(ti.Groups[1].Value).Trim() };
+        } finally { q.Abort(); }
+      }
+    } catch (Exception e) { Programa.Log("probar: " + e.Message); return new { ok = false, error = "No se pudo conectar con ese enlace." }; }
+  }
+  static int Lleno(Stream e, byte[] b, int n) { int t = 0; while (t < n) { int k = e.Read(b, t, n - t); if (k <= 0) break; t += k; } return t; }
+  void Radio(Stream s, int n) {
+    var cfg = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(Cfg());
+    var est = (Dictionary<string, object>)((System.Collections.ArrayList)cfg["estaciones"])[n];
+    var q = (HttpWebRequest)WebRequest.Create((string)est["url"]);
+    q.UserAgent = "RadioAuto/1.0"; q.Headers["Icy-MetaData"] = "1"; q.Timeout = 12000; q.ReadWriteTimeout = 20000;
+    HttpWebResponse p;
+    try { p = (HttpWebResponse)q.GetResponse(); } catch (Exception e) { Programa.Log("radio " + n + ": " + e.Message); Cab(s, "502 Bad Gateway", "text/plain", 0); return; }
+    using (p) using (var e = p.GetResponseStream()) {
+      var tipo = (p.ContentType ?? "").ToLowerInvariant();
+      Cab(s, "200 OK", tipo.Contains("aac") ? "audio/aac" : tipo.Contains("ogg") ? "audio/ogg" : "audio/mpeg", -1);
+      int cada; int.TryParse(p.Headers["icy-metaint"], out cada);
+      var b = new byte[4096]; int falta = cada; string ult = "";
+      try {
+        while (true) {
+          int k = e.Read(b, 0, cada > 0 ? Math.Min(b.Length, falta) : b.Length);
+          if (k <= 0) break;
+          s.Write(b, 0, k);
+          if (cada > 0 && (falta -= k) == 0) {
+            falta = cada; int m = e.ReadByte() * 16; if (m < 0) break;
+            if (m > 0) {
+              var mb = new byte[m]; if (Lleno(e, mb, m) < m) break;
+              string t; try { t = new UTF8Encoding(false, true).GetString(mb); } catch { t = Encoding.GetEncoding(1252).GetString(mb); }
+              int i = t.IndexOf("StreamTitle='"); if (i >= 0) { t = t.Substring(i + 13); int f = t.IndexOf("';"); if (f >= 0) t = t.Substring(0, f); if (t != ult) { ult = t; Titulo(n, t.Trim(' ', '-')); } }
+            }
+          }
+        }
+      } catch (IOException) { } finally { q.Abort(); }
+    }
+  }
+}
+
+class Spotify {
+  public Action<object> Aviso; public volatile bool Activo; string ult = "", temaTapa = "", tapa = "";
+  GlobalSystemMediaTransportControlsSessionManager g;
+  public Spotify() { var t = new Thread(Bucle) { IsBackground = true }; t.SetApartmentState(ApartmentState.MTA); t.Start(); }
+  static T E<T>(Windows.Foundation.IAsyncOperation<T> o) { for (int i = 0; o.Status == Windows.Foundation.AsyncStatus.Started; i++) { if (i > 600) throw new TimeoutException(); Thread.Sleep(5); } return o.GetResults(); }
+  GlobalSystemMediaTransportControlsSession Ses() {
+    if (g == null) g = E(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+    return g.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0);
+  }
+  void Bucle() {
+    while (true) {
+      if (Activo) try { Mirar(); } catch (Exception e) { g = null; Programa.Log("spotify: " + e.Message); }
+      Thread.Sleep(900);
+    }
+  }
+  void Mirar() {
+    var s = Ses(); string titulo = "", artista = ""; bool suena = false;
+    if (s != null) {
+      var m = E(s.TryGetMediaPropertiesAsync()); titulo = m.Title; artista = m.Artist;
+      suena = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+      if (titulo + artista != temaTapa) {
+        tapa = "";
+        if (m.Thumbnail != null) try {
+          using (var e = E(m.Thumbnail.OpenReadAsync())) using (var l = new Windows.Storage.Streams.DataReader(e)) { var op = l.LoadAsync((uint)e.Size); while (op.Status == Windows.Foundation.AsyncStatus.Started) Thread.Sleep(5); var b = new byte[l.UnconsumedBufferLength]; l.ReadBytes(b); tapa = "data:image/jpeg;base64," + Convert.ToBase64String(b); }
+        } catch { }
+        temaTapa = titulo + artista;
+      }
+    } else { tapa = temaTapa = ""; }
+    var k = (s != null) + titulo + artista + suena + tapa.Length;
+    if (k != ult) { ult = k; Aviso(new { t = "spotify", hay = s != null, titulo, artista, suena, tapa }); }
+  }
+  public void Op(string op) {
+    Task.Run(() => { try {
+      var s = op == "abrir" ? null : Ses();
+      if (op == "abrir") Process.Start("spotify:");
+      else if (s != null) { if (op == "sig") E(s.TrySkipNextAsync()); else if (op == "ant") E(s.TrySkipPreviousAsync()); else if (op == "pausa") E(s.TryPauseAsync()); else E(s.TryPlayAsync()); }
+    } catch (Exception e) { Programa.Log("spotify " + op + ": " + e.Message); } });
+  }
+}
+
+class VentanaWeb : Form {
+  public WebView2 V = new WebView2 { Dock = DockStyle.Fill }; public Action AlCerrar;
+  public const string Titulo = "Elegí tu música y cerrá esta ventana";
+  public VentanaWeb() {
+    Text = Titulo; StartPosition = FormStartPosition.Manual; ShowInTaskbar = false; TopMost = true;
+    Size = new Size(1150, 760); Location = new Point(-20000, 0); Controls.Add(V);
+    FormClosing += (s, e) => { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Esconder(); if (AlCerrar != null) AlCerrar(); } };
+  }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  // fuera de la pantalla en vez de oculta, así la página sigue sonando
+  public void Esconder() { Location = new Point(-20000, 0); }
+  public void Mostrar() { var a = Screen.PrimaryScreen.WorkingArea; Size = new Size(Math.Min(1150, a.Width), Math.Min(760, a.Height)); Location = new Point(a.X + (a.Width - Width) / 2, a.Y + (a.Height - Height) / 2); Activate(); }
+}
+
+class Radio : Form {
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint m, uint k);
+  [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+  [DllImport("user32.dll")] static extern bool ReleaseCapture();
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] struct XEstado { public uint n; public ushort b; public byte lt, rt; public short lx, ly, rx, ry; }
+  [DllImport("xinput1_4.dll")] static extern int XInputGetState(int i, out XEstado e);
+
+  readonly WebView2 ui = new WebView2 { Dock = DockStyle.Fill }; VentanaWeb web; string webUrl = ""; CoreWebView2Environment env;
+  readonly Servidor srv = new Servidor(); readonly Spotify sp = new Spotify(); Camara cam; volatile int dentroJuego = -1; readonly NotifyIcon icono;
+  readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+  readonly string rutaCfg = Path.Combine(Programa.Datos, "config.json"); volatile string cfg;
+  object sonido; IntPtr juego; uint pidJuego; float dpi; bool webLista; object pendiente; bool chica, eraMia; string miniPos = "ad"; double miniTam = 1, miniOp = .65; Point lugar; bool f9; volatile bool listo; int mandoAntes, sinMando, mantiene; readonly Dictionary<int, bool> antes = new Dictionary<int, bool>();
+  int volSpotify = -1, volNuevo = -1;
+
+  public Radio() {
+    Text = "Radio SnowRunner"; FormBorderStyle = FormBorderStyle.None; TopMost = true; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Color.Black;
+    float d; using (var g = CreateGraphics()) d = g.DpiX / 96f;
+    dpi = d; Size = new Size((int)(860 * d), (int)(400 * d)); var a = Screen.PrimaryScreen.WorkingArea;
+    Location = Programa.Prueba ? new Point(-20000, 0) : new Point(a.X + (a.Width - Width) / 2, a.Bottom - Height - 20);
+    lugar = Location; Redondear(36);
+    Controls.Add(ui);
+    cfg = Cargar();
+    srv.Cfg = () => cfg; srv.Orden = (op, v) => { if (!listo) return false; if (op == "mostrar") BeginInvoke((Action)Alternar); else Ui(new { t = "orden", op, v }); return true; }; srv.Titulo = (n, x) => Ui(new { t = "titulo", n, x }); sp.Aviso = o => Ui(o);
+    Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); icono = new NotifyIcon { Icon = Icon, Text = "Radio SnowRunner (F9)", Visible = true, ContextMenu = new ContextMenu(new[] {
+      new MenuItem("Mostrar la radio", (s, e) => Abrir()), new MenuItem("Cerrar la radio", (s, e) => Close()) }) };
+    icono.DoubleClick += (s, e) => Abrir();
+    Load += async (s, e) => { try { await Iniciar(); } catch (Exception x) { Programa.Log(x.ToString()); MessageBox.Show("No se pudo abrir la radio:\n" + x.Message, "Radio"); Close(); } };
+    FormClosed += (s, e) => { icono.Visible = false; DevolverSpotify(); };
+  }
+  string Cargar() {
+    var deFabrica = js.Deserialize<List<Dictionary<string, object>>>(File.ReadAllText(Path.Combine(Programa.Base, "ui", "estaciones.json")));
+    Func<Dictionary<string, object>, string> clave = e => (string)(e.ContainsKey("url") ? e["url"] : e["web"]);
+    try {
+      // las emisoras de fábrica que salieron después se agregan una sola vez: si las quitan, no vuelven
+      var c = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(rutaCfg));
+      var vistas = c.ContainsKey("vistas") ? ((System.Collections.ArrayList)c["vistas"]).Cast<string>().ToList() : deFabrica.Take(10).Select(clave).ToList();
+      var est = (System.Collections.ArrayList)c["estaciones"]; var hay = est.Cast<Dictionary<string, object>>().Select(clave).ToList();
+      foreach (var e in deFabrica) if (!vistas.Contains(clave(e))) { vistas.Add(clave(e)); if (!hay.Contains(clave(e))) est.Add(e); }
+      c["vistas"] = vistas; c["version"] = Programa.Version; return js.Serialize(c);
+    } catch { }
+    return "{\"version\":\"" + Programa.Version + "\",\"vol\":0.6,\"dentro\":false,\"fuera\":0.3,\"fuente\":\"radio\",\"ultima\":0,\"vistas\":" + js.Serialize(deFabrica.Select(clave)) + ",\"estaciones\":" + js.Serialize(deFabrica) + "}";
+  }
+  async Task Iniciar() {
+    var o = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion" + (Programa.Prueba ? " --remote-debugging-port=9333" : ""));
+    env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Programa.Datos, "navegador"), o);
+    await ui.EnsureCoreWebView2Async(env);
+    ui.CoreWebView2.IsMuted = Programa.Prueba;
+    ui.CoreWebView2.Settings.AreDevToolsEnabled = false; ui.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false; ui.CoreWebView2.Settings.IsStatusBarEnabled = false; ui.CoreWebView2.Settings.IsZoomControlEnabled = false;
+    ui.CoreWebView2.WebMessageReceived += (s, e) => Recibir(e.WebMessageAsJson);
+    ui.CoreWebView2.ProcessFailed += (s, e) => { Programa.Log("navegador: " + e.ProcessFailedKind + " " + e.Reason + " " + e.ExitCode); if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) BeginInvoke((Action<bool>)Recuperar, e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited); };
+    ui.CoreWebView2.Navigate("http://127.0.0.1:" + srv.Puerto + "/");
+    var t = new System.Windows.Forms.Timer { Interval = 30 }; t.Tick += (s, e) => Teclas(); if (!Programa.Prueba) t.Start();
+  }
+  readonly Stopwatch vida = Stopwatch.StartNew();
+  // Si se cae el navegador interno: se recarga la página o se vuelve a abrir la radio (como mucho 8 veces seguidas).
+  // Pasa al arrancar si RivaTuner (RTSSHooks64.dll) se mete en el navegador.
+  void Recuperar(bool todo) {
+    listo = false;
+    if (!todo) { ui.CoreWebView2.Reload(); return; }
+    int n = vida.Elapsed.TotalMinutes > 2 ? 0 : Programa.Intento;
+    if (n < 8) Process.Start(Application.ExecutablePath, "--intento=" + (n + 1) + (Programa.Prueba ? " --prueba" : "") + (chica || Programa.Chica ? " --chica" : ""));
+    Close();
+  }
+  void Ui(object o) { try { BeginInvoke((Action)(() => { if (listo) ui.CoreWebView2.PostWebMessageAsJson(js.Serialize(o)); })); } catch (InvalidOperationException) { } }
+  void AWeb(object o) { if (web != null && web.V.CoreWebView2 != null) web.V.CoreWebView2.PostWebMessageAsJson(js.Serialize(o)); }
+
+  async void Recibir(string j) {
+    try {
+      var d = js.Deserialize<Dictionary<string, object>>(j); Func<string, string> x = k => d.ContainsKey(k) ? Convert.ToString(d[k]) : "";
+      switch (x("c")) {
+        case "guardar": cfg = js.Serialize(d["cfg"]); Guardar(); break;
+        case "sonido":
+          sonido = new { t = "sonido", vol = d["vol"], dentro = d["dentro"], fuera = d["fuera"] }; AWeb(sonido);
+          if ((bool)d["spotify"]) { double v = Convert.ToDouble(d["vol"]) * ((bool)d["dentro"] ? 1 : Convert.ToDouble(d["fuera"])); VolumenSpotify((int)Math.Round(v * 100)); }
+          break;
+        case "estado": srv.Estado = js.Serialize(d["e"]); srv.Tapa = x("tapa"); break;
+        case "fuente": sp.Activo = x("f") == "spotify"; if (!sp.Activo) DevolverSpotify(); break;
+        case "spotify": sp.Op(x("op")); break;
+        case "web": await AbrirWeb(x("url")); break;
+        case "webpausa": AWeb(new { t = "pausa" }); break;
+        case "websigue": AWeb(new { t = "sigue" }); break;
+        case "websalto": AWeb(new { t = x("op") }); break;
+        case "yt": // búsqueda, cola o tema elegido
+          var pedido = new { t = x("op"), q = x("q") }; if (x("op") == "ytbuscar" || x("op") == "ytcola" || x("op") == "ytmias") srv.Lista = "{\"modo\":\"buscando\",\"items\":[]}";
+          if (webUrl.Contains("music.youtube.com") && webLista) AWeb(pedido); else { pendiente = pedido; await AbrirWeb("https://music.youtube.com/"); }
+          break;
+        case "ytentrar": case "ytsalir": await Cuenta(x("c") == "ytentrar"); break;
+        case "buscarver": case "instalarver": {
+          bool poner = x("c") == "instalarver"; var nv = nueva;
+          var tarea = Task.Run(() => {
+            try {
+              if (poner && nv != null) { Actualizador.Instalar(nv); BeginInvoke((Action)Reabrir); return; }
+              nueva = nv = Actualizador.Buscar(); BeginInvoke((Action)(() => Ui(new { t = "version", hay = nv.Hay, version = nv.version, notas = nv.notas })));
+            } catch (Exception e) {
+              Programa.Log("actualizar: " + e);
+              var m = e is UnauthorizedAccessException ? "No se puede escribir en la carpeta de la radio. Movela a otro lugar, por ejemplo al Escritorio." : e is WebException ? "No se pudo conectar. Revisá internet y probá de nuevo." : "No se pudo instalar: " + e.Message.TrimEnd('.') + ". Quedó la versión que tenías.";
+              BeginInvoke((Action)(() => Ui(new { t = "version", error = m })));
+            }
+          });
+          break; }
+        case "webver": await AbrirWeb("https://music.youtube.com/"); web.Mostrar(); break;
+        case "listo": listo = true; Ui(new { t = "vista", mini = chica }); if (Programa.Chica) { Programa.Chica = false; Achicar(); } if (cam == null) cam = new Camara { Aviso = v => { dentroJuego = v ? 1 : 0; Ui(new { t = "dentro", v }); } }; else if (dentroJuego >= 0) Ui(new { t = "dentro", v = dentroJuego == 1 }); break;
+        case "ocultar": Achicar(); break;
+        case "mini": miniPos = x("pos"); miniTam = Convert.ToDouble(d["tam"]); miniOp = Convert.ToDouble(d["op"]) / 100; if (chica) Acomodar(); break;
+        case "foco": Activate(); ui.Focus(); break;
+        case "mover": ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); break;
+      }
+    } catch (Exception e) { Programa.Log("mensaje: " + e); }
+  }
+  void Guardar() {
+    for (int i = 0; ; i++) try { // el antivirus puede tener el archivo tomado un instante
+      File.WriteAllText(rutaCfg + ".tmp", cfg);
+      if (File.Exists(rutaCfg)) File.Replace(rutaCfg + ".tmp", rutaCfg, null); else File.Move(rutaCfg + ".tmp", rutaCfg);
+      return;
+    } catch (IOException) { if (i == 5) throw; Thread.Sleep(40); }
+  }
+  // La cuenta de YouTube Music queda guardada solo en esta PC (carpeta datos). La contraseña se escribe en la página de Google.
+  bool entrando; const string YT = "https://music.youtube.com/";
+  async Task Cuenta(bool entrar) {
+    webPedida = YT; if (webIniciando == null) webIniciando = IniciarWeb();
+    await webIniciando; webUrl = YT; webLista = false; entrando = entrar;
+    if (!entrar) { web.V.CoreWebView2.CookieManager.DeleteAllCookies(); web.V.CoreWebView2.Navigate(YT); return; }
+    web.V.CoreWebView2.Navigate("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.EscapeDataString("https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=" + Uri.EscapeDataString(YT)));
+    web.Text = "Iniciá sesión con tu cuenta de Google. Al terminar se cierra sola"; if (!Programa.Prueba || Programa.Visible) web.Mostrar();
+  }
+  void FinCuenta() { entrando = false; web.Text = VentanaWeb.Titulo; web.Esconder(); }
+  volatile Actualizador.Nueva nueva;
+  void Reabrir() { Process.Start(Application.ExecutablePath, "--intento=1" + (Programa.Prueba ? " --prueba" : "")); Close(); }
+  Task webIniciando; string webPedida = "";
+  async Task AbrirWeb(string url) {
+    webPedida = url; // si piden otra mientras el navegador arranca, vale la última
+    if (webIniciando == null) webIniciando = IniciarWeb();
+    await webIniciando; if (webPedida != url) return;
+    // YouTube Music no se recarga si ya está abierto; una radio sí, porque su clave vence
+    if (url == webUrl && url.Contains("music.youtube.com")) { AWeb(new { t = "sigue" }); return; }
+    webUrl = url; webLista = false; web.V.CoreWebView2.Navigate(url);
+  }
+  async Task IniciarWeb() {
+      web = new VentanaWeb(); web.Show();
+      web.AlCerrar = () => { if (entrando) { FinCuenta(); web.V.CoreWebView2.Navigate(YT); } }; // cerró sin entrar
+      await web.V.EnsureCoreWebView2Async(env);
+      var c = web.V.CoreWebView2; c.IsMuted = Programa.Prueba;
+      c.NewWindowRequested += (s, e) => { if (!webUrl.Contains("music.youtube.com")) e.Handled = true; }; // publicidad emergente
+      c.WebMessageReceived += (s, e) => {
+        var d = js.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+        if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("music.youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
+        else if ((string)d["c"] == "ytsesion") { if (entrando && (bool)d["si"]) FinCuenta(); d["t"] = "ytsesion"; Ui(d); }
+        else if ((string)d["c"] == "ytlista") { d.Remove("c"); srv.Lista = js.Serialize(d); d["t"] = "ytlista"; Ui(d); } else if ((string)d["c"] == "web") { d["t"] = "web"; d.Remove("c"); Ui(d); }
+      };
+      await c.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Programa.Base, "ui", "cabina.js")) + "\n" + File.ReadAllText(Path.Combine(Programa.Base, "ui", "web.js")));
+  }
+
+  // Spotify no deja filtrar su sonido: se maneja su volumen en el mezclador y al salir se le devuelve el que tenía
+  void VolumenSpotify(int v) { volNuevo = v; Task.Run(() => { lock (sp) { try { if (volSpotify < 0) volSpotify = DeckAudio.Leer("Spotify"); if (v == volNuevo && volSpotify >= 0) DeckAudio.Programa("Spotify", "fijar", v); } catch { } } }); }
+  void DevolverSpotify() { lock (sp) { volNuevo = -1; if (volSpotify >= 0) { try { DeckAudio.Programa("Spotify", "fijar", volSpotify); } catch { } volSpotify = -1; } } }
+
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x80; return c; } }
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+  void Redondear(int radio) { using (var p = new GraphicsPath()) { int r = (int)(radio * dpi); p.AddArc(0, 0, r, r, 180, 90); p.AddArc(Width - r, 0, r, r, 270, 90); p.AddArc(Width - r, Height - r, r, r, 0, 90); p.AddArc(0, Height - r, r, r, 90, 90); p.CloseFigure(); var v = Region; Region = new Region(p); if (v != null) v.Dispose(); } }
+  // Radio chica: transparente y los clics la atraviesan, para no molestar al jugar
+  void Acomodar() {
+    var b = (juego != IntPtr.Zero ? Screen.FromHandle(juego) : Screen.PrimaryScreen).Bounds; int m = (int)(16 * dpi);
+    Region = null; Size = new Size((int)(300 * dpi * miniTam), (int)(54 * dpi * miniTam));
+    Location = Programa.Prueba && !Programa.Visible ? new Point(-20000, 0) : new Point(miniPos.EndsWith("i") ? b.Left + m : b.Right - Width - m, miniPos.StartsWith("b") ? b.Bottom - Height - m : b.Top + m);
+    Redondear((int)(18 * miniTam)); Opacity = Math.Max(.2, Math.Min(1, miniOp));
+    SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) | 0x08080020);
+    if (miniPos == "no") Hide(); else Show();
+  }
+  void Achicar() { if (!chica) { chica = true; lugar = Location; Ui(new { t = "vista", mini = true }); Acomodar(); } if (juego != IntPtr.Zero) SetForegroundWindow(juego); }
+  void Abrir() {
+    if (chica) { chica = false; SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) & ~0x08000020); Opacity = 1; Region = null; Size = new Size((int)(860 * dpi), (int)(400 * dpi)); Location = lugar; Redondear(36); Ui(new { t = "vista", mini = false }); }
+    Show(); Activate(); ui.Focus();
+  }
+  void Alternar() { if (chica) Abrir(); else Achicar(); }
+  protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Alternar(); base.WndProc(ref m); }
+  bool Recien(int k) { bool a = (GetAsyncKeyState(k) & 0x8000) != 0, b; antes.TryGetValue(k, out b); antes[k] = a; return a && !b; }
+  bool CamaraAuto { get { return cam != null && cam.Hay; } }
+  void Tecla(string k) { Ui(new { t = "tecla", k }); }
+
+  IntPtr ultVentana; bool ultJuego;
+  bool EsJuego(IntPtr h) {
+    if (h == ultVentana) return ultJuego;
+    ultVentana = h; ultJuego = false; uint p; GetWindowThreadProcessId(h, out p);
+    try { ultJuego = Process.GetProcessById((int)p).ProcessName.Equals("SnowRunner", StringComparison.OrdinalIgnoreCase); } catch { }
+    if (ultJuego) { juego = h; pidJuego = p; }
+    return ultJuego;
+  }
+  int vuelta;
+  void Teclas() {
+    var h = GetForegroundWindow(); bool enJuego = EsJuego(h), mia = h == Handle;
+    if (enJuego || mia) { if (!f9) f9 = RegisterHotKey(Handle, 1, 0x4000, 0x78); } else if (f9) { UnregisterHotKey(Handle, 1); f9 = false; }
+    if (enJuego && eraMia && !chica) Achicar(); if (enJuego || mia) eraMia = mia; // al volver al juego se achica sola
+    bool tec1 = Recien(0x31), ant = Recien(0x75), pau = Recien(0x76), sig = Recien(0x77), fue = Recien(0x79), cor = Recien(0x7A), mas = Recien(0x21), men = Recien(0x22);
+    if (enJuego) {
+      if (cor || (tec1 && !CamaraAuto)) Tecla("camara"); // la tecla 1 solo hace falta si no se pudo leer la cámara
+    }
+    if (enJuego || mia) { if (ant) Tecla("ant"); if (pau) Tecla("pausa"); if (sig) Tecla("sig"); if (fue) Tecla("fuente"); if (mas) Tecla("mas"); if (men) Tecla("menos"); Mando(enJuego); }
+    if (pidJuego != 0 && ++vuelta % 60 == 0) { try { Process.GetProcessById((int)pidJuego).Dispose(); } catch { pidJuego = 0; juego = IntPtr.Zero; Ui(new { t = "juegocerrado" }); } }
+  }
+  void Mando(bool enJuego) {
+    if (sinMando > 0) { sinMando--; return; }
+    XEstado e; bool hay = false; int b = 0;
+    for (int i = 0; i < 4; i++) if (XInputGetState(i, out e) == 0) { hay = true; b |= e.b; }
+    if (!hay) { sinMando = 70; mandoAntes = 0; return; }
+    int n = b & ~mandoAntes; mandoAntes = b;
+    if (enJuego && (n & 0x80) != 0 && !CamaraAuto) Tecla("camara"); // R3
+    if ((b & 0x300) == 0x300) { if (++mantiene == 18) Alternar(); } else mantiene = 0; // LB + RB
+    if (!chica && !enJuego) { if ((n & 8) != 0) Tecla("sig"); if ((n & 4) != 0) Tecla("ant"); if ((n & 1) != 0) Tecla("mas"); if ((n & 2) != 0) Tecla("menos"); if ((n & 0x1000) != 0) Tecla("pausa"); if ((n & 0x4000) != 0) Tecla("fuente"); if ((n & 0x2000) != 0) Achicar(); }
+  }
+}
