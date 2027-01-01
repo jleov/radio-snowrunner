@@ -21,6 +21,10 @@ static class Actualizador {
     return n;
   }
 
+  // El antivirus frenó la actualización: no se insiste ni se esquiva, se avisa y queda la versión que había
+  public class Bloqueada : Exception { public Bloqueada(Exception x) : base("el antivirus bloqueó la versión nueva", x) { } }
+  static bool EsAntivirus(Exception x) { return x is IOException && ((x.HResult & 0xFFFF) == 225 || (x.HResult & 0xFFFF) == 226); }
+
   public static void Instalar(Nueva n) {
     var zip = Bajar("v" + n.version + "/descarga/RadioSnowRunner.zip");
     using (var h = SHA256.Create()) if (!BitConverter.ToString(h.ComputeHash(zip)).Replace("-", "").Equals(n.sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("la descarga llegó dañada");
@@ -37,10 +41,13 @@ static class Actualizador {
       }
       var marca = "." + DateTime.Now.ToString("HHmmss") + ".viejo"; // un .exe o .dll en uso no se puede pisar, pero sí renombrar
       foreach (var d in nuevos) { string v = null; if (File.Exists(d)) { v = d + marca; File.Move(d, v); } puestos.Add(new[] { d, v }); File.Move(d + ".nuevo", d); }
-    } catch {
+      // el antivirus puede tardar un momento en revisarlos: se confirma que sigan ahí antes de dar por hecho el cambio
+      if (nuevos.Count > 0) { System.Threading.Thread.Sleep(2500); foreach (var d in nuevos) using (var s = File.OpenRead(d)) s.ReadByte(); }
+    } catch (Exception causa) {
+      bool virus = EsAntivirus(causa) || (causa is FileNotFoundException && nuevos.Count > 0);
       foreach (var p in Enumerable.Reverse(puestos)) try { if (File.Exists(p[0])) File.Delete(p[0]); if (p[1] != null) File.Move(p[1], p[0]); } catch (Exception x) { Programa.Log("volver atrás: " + x.Message); }
       foreach (var d in nuevos) try { File.Delete(d + ".nuevo"); } catch { }
-      throw;
+      if (virus) throw new Bloqueada(causa); throw;
     }
   }
   public static void Limpiar() {

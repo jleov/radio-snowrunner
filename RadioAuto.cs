@@ -18,8 +18,14 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
+[assembly: System.Reflection.AssemblyTitle("Radio SnowRunner")]
+[assembly: System.Reflection.AssemblyProduct("Radio SnowRunner")]
+[assembly: System.Reflection.AssemblyCompany("jleov")]
+[assembly: System.Reflection.AssemblyDescription("Radio de auto para jugar. Código: https://github.com/jleov/radio-snowrunner")]
+[assembly: System.Reflection.AssemblyVersion(Programa.Version)]
+
 static class Programa {
-  public const string Version = "1.5.0"; // la cambia publicar.ps1
+  public const string Version = "1.5.1"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -329,7 +335,7 @@ class Radio : Form {
               nueva = nv = Actualizador.Buscar(); BeginInvoke((Action)(() => Ui(new { t = "version", hay = nv.Hay, version = nv.version, notas = nv.notas })));
             } catch (Exception e) {
               Programa.Log("actualizar: " + e);
-              var m = e is UnauthorizedAccessException ? "No se puede escribir en la carpeta de la radio. Movela a otro lugar, por ejemplo al Escritorio." : e is WebException ? "No se pudo conectar. Revisá internet y probá de nuevo." : "No se pudo instalar: " + e.Message.TrimEnd('.') + ". Quedó la versión que tenías.";
+              var m = e is Actualizador.Bloqueada ? "Tu antivirus frenó la actualización. Quedó la versión que tenías. Mirá el Historial de protección de Windows." : e is UnauthorizedAccessException ? "No se puede escribir en la carpeta de la radio. Movela a otro lugar, por ejemplo al Escritorio." : e is WebException ? "No se pudo conectar. Revisá internet y probá de nuevo." : "No se pudo instalar: " + e.Message.TrimEnd('.') + ". Quedó la versión que tenías.";
               BeginInvoke((Action)(() => Ui(new { t = "version", error = m })));
             }
           });
