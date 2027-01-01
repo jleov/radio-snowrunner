@@ -65,8 +65,32 @@
       lista('busca', l.slice(0, 30).map(v => ({ id: v.videoId, titulo: ((v.title || {}).runs || []).map(r => r.text).join(''), artista: [((v.ownerText || {}).runs || []).map(r => r.text).join(''), (v.lengthText || {}).simpleText].filter(Boolean).join(' • ') })), l.length ? '' : 'No encontré nada con ese nombre.');
     } catch (e) { lista('busca', [], 'No se pudo buscar. Probá de nuevo.'); }
   };
+  // lee una página de YouTube con la sesión que haya: así entran también las listas privadas
+  const pagina = async u => { const t = await (await fetch(u)).text(), i = t.indexOf('var ytInitialData = '); return i < 0 ? {} : JSON.parse(t.slice(i + 20, t.indexOf(';</scr' + 'ipt>', i))).contents; };
+  const misVideos = async () => {
+    if (!conSesion()) return lista('mias', [], 'Para ver tus videos iniciá sesión en la radio de la PC: Ajustes, Iniciar sesión.');
+    const items = [{ id: 'LL', titulo: 'Videos que te gustaron', artista: 'Tus me gusta' }, { id: 'WL', titulo: 'Ver más tarde', artista: 'Lo que guardaste para después' }];
+    try {
+      for (const v of juntar(await pagina('/feed/playlists'), 'lockupViewModel')) {
+        const m = (v.metadata || {}).lockupMetadataViewModel || {}, p = (juntar(m.metadata, 'metadataParts')[0] || []).map(x => (x.text || {}).content).filter(Boolean);
+        if (v.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST' && v.contentId && !items.some(x => x.id === v.contentId)) items.push({ id: v.contentId, titulo: (m.title || {}).content || '', artista: p.join(' • ') });
+      }
+    } catch (e) {}
+    lista('mias', items);
+  };
+  const abrirVideos = async id => {
+    if (!/^[\w-]{2,80}$/.test(id)) return;
+    let v = ''; try { v = (juntar(await pagina('/playlist?list=' + id), 'watchEndpoint').find(x => x.playlistId === id && x.videoId) || {}).videoId || ''; } catch (e) {}
+    if (v) location.href = '/watch?v=' + v + '&list=' + id; else chrome.webview.postMessage({ c: 'ytaviso', x: 'Esa lista está vacía' });
+  };
+  let deLista = new Set();
   const colaVideo = async () => {
     const id = new URLSearchParams(location.search).get('v'); if (!id) return lista('cola', []);
+    const suya = new URLSearchParams(location.search).get('list');
+    if (suya) try {
+      const l = juntar(await pagina(location.href), 'playlistPanelVideoRenderer').filter(v => v.videoId), tx = o => (o || {}).simpleText || ((o || {}).runs || []).map(r => r.text).join('');
+      if (l.length) { deLista = new Set(l.map(v => v.videoId)); const a = Math.max(0, l.findIndex(v => v.videoId === id)); return lista('cola', l.slice(a, a + 40).map(v => ({ id: v.videoId, titulo: tx(v.title), artista: tx(v.shortBylineText), ya: v.videoId === id }))); }
+    } catch (e) {}
     try {
       const l = juntar((await pedir('next', { videoId: id })).contents, 'lockupViewModel').filter(v => v.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO');
       lista('cola', l.slice(0, 30).map(v => { const m = (v.metadata || {}).lockupMetadataViewModel || {}, p = juntar(m.metadata, 'metadataParts')[0] || []; return { id: v.contentId, titulo: (m.title || {}).content || '', artista: p[0] && p[0].text ? p[0].text.content : '' }; }));
@@ -136,7 +160,7 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
   };
   const poner = id => {
     if (!/^[\w-]{11}$/.test(id)) return;
-    quiere = true; if (yv) { location.href = '/watch?v=' + id; return; }
+    quiere = true; if (yv) { const l = new URLSearchParams(location.search).get('list'); location.href = '/watch?v=' + id + (l && deLista.has(id) ? '&list=' + l : ''); return; }
     const app = document.querySelector('ytmusic-app');
     if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: { watchEndpoint: { videoId: id } } } }));
     setTimeout(() => { if (!location.search.includes(id)) location.href = '/watch?v=' + id; }, app ? 2500 : 0);
@@ -149,8 +173,8 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
     if (sitio && d.t === 'ytcola') yv ? colaVideo() : cola();
     if (yv && d.t === 'max') document.documentElement.classList.toggle('rsrmax', d.v);
     if (sitio && d.t === 'pos') irA(+d.v);
-    if (yt && d.t === 'ytmias') mias();
-    if (yt && d.t === 'ytabrir') abrirLista(d.q);
+    if (sitio && d.t === 'ytmias') yv ? misVideos() : mias();
+    if (sitio && d.t === 'ytabrir') yv ? abrirVideos(d.q) : abrirLista(d.q);
     if (sitio && d.t === 'ytponer') poner(d.q);
     if (yt && d.t === 'ytsalto') { quiere = true; clicFila(filas()[+d.q]); }
     if (d.t === 'pausa') { quiere = false; for (const x of vistos) x.pause(); }
@@ -182,7 +206,7 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
     const m = actual(), md = navigator.mediaSession.metadata;
     const s = { suena: !!(m && !m.paused && !m.ended && (sitio || (m.currentTime > 0 && m.readyState > 2))), titulo: sitio && md && (yt || location.pathname === '/watch') ? md.title : '', artista: sitio && md ? md.artist : '',
       tapa: sitio && md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '' };
-    if (yt) s.id = s.titulo ? idAhora() : '';
+    if (sitio) s.id = s.titulo ? idAhora() : '';
     const j = JSON.stringify(s);
     if (j !== ultimo) { ultimo = j; chrome.webview.postMessage({ c: 'web', f: sitio, ...s }); }
   }, 700);

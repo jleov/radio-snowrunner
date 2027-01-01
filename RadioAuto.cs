@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.3.1"; // la cambia publicar.ps1
+  public const string Version = "1.4.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -305,7 +305,7 @@ class Radio : Form {
           var lugarYt = x("f") == "ytv" ? "https://www.youtube.com/" : YT;
           if (webUrl == lugarYt && webLista) AWeb(pedido); else { pendiente = pedido; await AbrirWeb(lugarYt); }
           break;
-        case "ytentrar": case "ytsalir": await Cuenta(x("c") == "ytentrar"); break;
+        case "ytentrar": case "ytsalir": await Cuenta(x("c") == "ytentrar", x("f") == "ytv" ? "https://www.youtube.com/" : YT); break;
         case "buscarver": case "instalarver": {
           bool poner = x("c") == "instalarver"; var nv = nueva;
           var tarea = Task.Run(() => {
@@ -338,13 +338,13 @@ class Radio : Form {
       return;
     } catch (IOException) { if (i == 5) throw; Thread.Sleep(40); }
   }
-  // La cuenta de YouTube Music queda guardada solo en esta PC (carpeta datos). La contraseña se escribe en la página de Google.
+  // La cuenta de Google vale para YouTube Music y para YouTube. Queda guardada solo en esta PC (carpeta datos). La contraseña se escribe en la página de Google.
   bool entrando; const string YT = "https://music.youtube.com/";
-  async Task Cuenta(bool entrar) {
-    webPedida = YT; if (webIniciando == null) webIniciando = IniciarWeb();
-    await webIniciando; webUrl = YT; webLista = false; entrando = entrar;
-    if (!entrar) { web.V.CoreWebView2.CookieManager.DeleteAllCookies(); web.V.CoreWebView2.Navigate(YT); return; }
-    web.V.CoreWebView2.Navigate("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.EscapeDataString("https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=" + Uri.EscapeDataString(YT)));
+  async Task Cuenta(bool entrar, string lugar) {
+    webPedida = lugar; if (webIniciando == null) webIniciando = IniciarWeb();
+    await webIniciando; webUrl = lugar; webLista = false; entrando = entrar;
+    if (!entrar) { web.V.CoreWebView2.CookieManager.DeleteAllCookies(); web.V.CoreWebView2.Navigate(lugar); return; }
+    web.V.CoreWebView2.Navigate("https://accounts.google.com/ServiceLogin?service=youtube&continue=" + Uri.EscapeDataString("https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=" + Uri.EscapeDataString(lugar)));
     web.Text = "Iniciá sesión con tu cuenta de Google. Al terminar se cierra sola"; if (!Programa.Prueba || Programa.Visible) web.Mostrar();
   }
   void FinCuenta() { entrando = false; web.Text = VentanaWeb.Titulo; web.Esconder(); }
@@ -380,13 +380,14 @@ class Radio : Form {
   }
   async Task IniciarWeb() {
       web = new VentanaWeb { Owner = this }; web.Show(); // siempre por encima de la radio, que le deja su hueco
-      web.AlCerrar = () => { if (entrando) { FinCuenta(); web.V.CoreWebView2.Navigate(YT); } AcomodarVideo(); }; // cerró sin entrar
+      web.AlCerrar = () => { if (entrando) { FinCuenta(); web.V.CoreWebView2.Navigate(webUrl); } AcomodarVideo(); }; // cerró sin entrar
       await web.V.EnsureCoreWebView2Async(env);
       var c = web.V.CoreWebView2; c.IsMuted = Programa.Prueba;
-      c.NewWindowRequested += (s, e) => { if (webUrl != YT) e.Handled = true; }; // publicidad emergente
+      c.NewWindowRequested += (s, e) => { if (webUrl != YT && !entrando) e.Handled = true; }; // publicidad emergente
       c.WebMessageReceived += (s, e) => {
         var d = js.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
         if ((string)d["c"] == "video") { if ((string)d["op"] == "max") Maximizar(!max); else if (max) Maximizar(false); else Achicar(); }
+        else if ((string)d["c"] == "ytaviso") { d["t"] = "ytaviso"; Ui(d); }
         else if ((string)d["c"] == "nota") Programa.Log(Convert.ToString(d["x"]));
         else if ((string)d["c"] == "tiempo") { d.Remove("c"); d["t"] = "tiempo"; Ui(d); }
         else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }

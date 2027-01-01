@@ -70,7 +70,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
 </div>
 <div id="mini"><i id="mb"></i><span id="mn"></span><div><p id="m1"></p><p id="m2"></p></div></div>
 <div class="panel" id="pajustes" hidden>
- <div class="ajuste"><label>YouTube Music</label><span id="cuenta"></span><button class="tecla" id="cu"></button></div>
+ <div class="ajuste"><label>Cuenta de YouTube</label><span id="cuenta"></span><button class="tecla" id="cu"></button></div>
  <div class="fila"><h1>Radio chica (mientras jugás)</h1><button class="tecla" id="ver">Ver cómo queda</button><button class="tecla" data-ir="">Volver</button></div>
  <div class="ajuste"><label>Dónde se ve</label><span data-a="pos"></span></div>
  <div class="ajuste"><label>Tamaño</label><span data-a="tam"></span></div>
@@ -130,10 +130,13 @@ function fuente(f){ if(f===C.fuente)return; if(sonando())pausar(); callar(); C.f
 function volumen(v){C.vol=Math.max(0,Math.min(1,v));sonido();if(document.body.classList.contains('mini'))avisar('Volumen '+Math.round(C.vol*100));else pintar();clearTimeout(volumen.t);volumen.t=setTimeout(guardar,600);}
 // deja elegida una de las dos de YouTube
 function irYt(musica){if(musica?C.fuente!=='yt':!esYt()){if(sonando())pausar();callar();C.fuente='yt';host({c:'fuente',f:'yt'});guardar();pintar();}}
-function cuenta(){const b=$('cu');delete b.dataset.s;$('cuenta').textContent=C.ytSesion?'Sesión iniciada':'Entrá con tu cuenta para escuchar tus listas';b.textContent=C.ytSesion?'Cerrar sesión':'Iniciar sesión';}
+function cuenta(){const b=$('cu');delete b.dataset.s;$('cuenta').textContent=C.ytSesion?'Sesión iniciada en YouTube y YouTube Music':'Entrá una vez y vale para YouTube y YouTube Music';b.textContent=C.ytSesion?'Cerrar sesión':'Iniciar sesión';}
 let verHay=false;function version(t,b,hay,esp){verHay=hay;$('ver0').textContent='Versión '+(C.version||'');$('verT').textContent=t;$('verB').textContent=b;$('verB').disabled=!!esp;}
-function verMias(){$('ya').textContent='Buscando tus músicas…';$('yl').textContent='';host({c:'yt',f:C.fuente,op:'ytmias'});}
-function verCola(){$('ya').textContent='';$('yl').textContent='';const v=C.fuente==='ytv';$('ym').hidden=v;$('yh').textContent=v?'Elegir video':'Elegir música';if(deYt().titulo)host({c:'yt',f:C.fuente,op:'ytcola'});else $('ya').textContent='Escribí una canción o un artista.';}
+function entrar(){irYt();panel('');host({c:'ytentrar',f:C.fuente});}
+function verMias(){const v=C.fuente==='ytv';$('yl').textContent='';
+ if(!C.ytSesion){$('ya').textContent='Iniciá sesión para ver tus '+(v?'videos':'músicas')+'. Vale para YouTube y YouTube Music.';const b=document.createElement('button');b.className='tecla si';b.textContent='Iniciar sesión';b.onclick=entrar;$('yl').append(b);return;}
+ $('ya').textContent=v?'Buscando tus videos…':'Buscando tus músicas…';host({c:'yt',f:C.fuente,op:'ytmias'});}
+function verCola(){$('ya').textContent='';$('yl').textContent='';const v=C.fuente==='ytv';$('ym').textContent=v?'Mis videos':'Mis músicas';$('yh').textContent=v?'Elegir video':'Elegir música';if(deYt().titulo)host({c:'yt',f:C.fuente,op:'ytcola'});else $('ya').textContent=v?'Escribí qué querés ver.':'Escribí una canción o un artista.';}
 function buscarYt(q){if(!q)return;$('ya').textContent='Buscando…';$('yl').textContent='';host({c:'yt',f:C.fuente,op:'ytbuscar',q});}
 function ponerYt(op,q){suena=true;callar();if(C.fuente==='ytv'&&op==='ytponer'){C.ultVideo=String(q);guardar();}host({c:'yt',f:C.fuente,op,q:String(q)});}
 function listaYt(d){$('yl').textContent='';$('ya').textContent=d.error||(d.modo==='mias'?'Tus listas':d.modo==='cola'?(d.items.length?'Lo que sigue':'Todavía no hay temas en la lista. Buscá uno.'):C.fuente==='ytv'?'Tocá un video para verlo.':'Tocá un tema para escucharlo.');
@@ -228,7 +231,7 @@ async function buscar(){
  }catch(e){$('am').textContent='No se pudo buscar. Revisá tu internet.';}
 }
 $('ym').onclick=verMias;$('verB').onclick=()=>{if(verHay){version('Instalando… la radio se abre sola al terminar.','Instalando',false,1);host({c:'instalarver'});}else{version('Buscando…','Buscando',false,1);host({c:'buscarver'});}};
-$('cu').onclick=()=>{const b=$('cu');if(!C.ytSesion){irYt(1);panel('');host({c:'ytentrar'});return;}if(!b.dataset.s){b.dataset.s=1;b.textContent='¿Seguro?';setTimeout(cuenta,2500);return;}irYt(1);host({c:'ytsalir'});C.ytSesion=false;guardar();cuenta();avisar('Sesión cerrada');};
+$('cu').onclick=()=>{const b=$('cu');if(!C.ytSesion){entrar();return;}if(!b.dataset.s){b.dataset.s=1;b.textContent='¿Seguro?';setTimeout(cuenta,2500);return;}irYt();yt={};yv={};pintar();host({c:'ytsalir',f:C.fuente});C.ytSesion=false;guardar();cuenta();avisar('Sesión cerrada');};
 $('yb').onclick=()=>buscarYt($('yq').value.trim());$('yc').onclick=verCola;$('yq').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')buscarYt($('yq').value.trim());if(e.key==='Escape')panel('');};
 $('br').oninput=()=>{moviendo=true;$('bp').textContent=reloj($('br').value);};$('br').onchange=()=>{moviendo=false;irA(+$('br').value);$('br').blur();};
 $('op').oninput=()=>{C.mini.op=100-$('op').value;ajustes();mini();};$('ver').onclick=()=>host({c:'ocultar'});
@@ -252,10 +255,11 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.t==='juego'){J={nombre:d.nombre,cabina:d.cabina};sonido();pintar();}
  if(d.t==='dentro'){C.dentro=d.v;sonido();pintar();guardar();}
  if(d.t==='ytlista')listaYt(d);
+ if(d.t==='ytaviso')avisar(d.x);
  if(d.t==='version'){if(d.error)version(d.error,'Probar de nuevo',false);else if(d.hay)version('Hay una nueva, la '+d.version+(d.notas?': '+d.notas:''),'Instalar',true);else version('Ya tenés la última.','Buscar actualizaciones',false);}
  if(d.t==='ytsesion'){if(d.si&&!C.ytSesion)avisar('Sesión iniciada');if(!!C.ytSesion!==d.si){C.ytSesion=d.si;guardar();}cuenta();}
  if(d.t==='titulo'&&+d.n===C.ultima){titulo=d.x;pintar();}
- if(d.t==='web'){if(d.f==='yt'){yt=d;if(d.id&&d.id!==C.ultMusica){C.ultMusica=d.id;guardar();}}else if(d.f==='ytv')yv=d;else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
+ if(d.t==='web'){if(d.f==='yt'){yt=d;if(d.id&&d.id!==C.ultMusica){C.ultMusica=d.id;guardar();}}else if(d.f==='ytv'){yv=d;if(d.id&&d.id!==C.ultVideo){C.ultVideo=d.id;guardar();}}else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
  if(d.t==='weblista')sonido();
  if(d.t==='tiempo'){if(Date.now()<quieta&&Math.abs(d.pos-T[d.f].pos)>2&&d.dur===T[d.f].dur)return;T[d.f]={pos:d.pos,dur:d.dur};if(C.fuente===d.f)barra();}
  if(d.t==='spotify'){sp=d;if(C.fuente==='spotify')pintar();}
