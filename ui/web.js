@@ -23,10 +23,38 @@
   // ---- YouTube Music: buscar y elegir sin abrir su ventana ----
   let pedido = ''; // si mientras tanto pidieron otra cosa, la respuesta vieja no se manda
   const lista = (modo, items, error) => pedido === modo && chrome.webview.postMessage({ c: 'ytlista', modo, items, error: error || '' });
+  // los temas de la lista; con la cuenta iniciada cada uno puede venir doble (canción y video) y se cuenta una sola vez
+  const filas = () => {
+    const s = new Set(), item = 'ytmusic-player-queue-item';
+    for (const e of document.querySelectorAll(item)) s.add(e.closest('ytmusic-playlist-panel-video-wrapper-renderer') || e);
+    return [...s].map(u => { const d = u.matches(item) ? [u] : [...u.querySelectorAll(item)], ya = d.find(e => e.hasAttribute('selected')); return { ya: !!ya, e: ya || d.find(e => !e.closest('#counterpart-renderer')) || d[0] }; });
+  };
+  const idAhora = () => { try { return rep().getVideoData().video_id || ''; } catch (e) { return ''; } };
+  const clicFila = f => { const b = f && f.e.querySelector('ytmusic-play-button-renderer'); if (b) b.click(); return !!b; };
+  // Anterior y Siguiente: primero el botón de YouTube Music; si el tema no cambió, por la lista; y si tampoco, abriendo el tema
+  let vez = 0;
+  const saltarTema = d => {
+    const n = ++vez, antes = idAhora(), q = filas(), a = q.findIndex(f => f.ya), va = a < 0 ? null : q[a + d];
+    const boton = document.querySelector('ytmusic-player-bar ' + (d > 0 ? '.next-button' : '.previous-button'));
+    const avisar = x => chrome.webview.postMessage({ c: 'nota', x: 'YouTube Music, ' + (d > 0 ? 'siguiente' : 'anterior') + ': ' + x + ' (tema ' + (a + 1) + ' de ' + q.length + ', botón ' + !!boton + ', anuncio ' + anuncio() + ')' });
+    quiere = true;
+    if (d < 0 && !va) return irA(0);
+    // pasado el comienzo, el botón Anterior solo reinicia el tema: por eso se va directo por la lista
+    if (!(d < 0 && clicFila(va)) && boton) boton.click();
+    const falta = () => n === vez && quiere && idAhora() === antes;
+    setTimeout(() => {
+      if (falta()) { avisar('no cambió, pruebo por la lista'); clicFila(va); }
+      setTimeout(() => {
+        const id = va && va.e.data && va.e.data.videoId;
+        if (falta() && id) { avisar('no cambió, abro el tema'); poner(id); }
+        else if (n === vez && quiere && !anuncio()) { const m = actual(); if (m && m.paused) { avisar('quedó parado, lo sigo'); m.play().catch(() => {}); } }
+      }, 1800);
+    }, 1500);
+  };
   const cola = () => {
-    const q = [...document.querySelectorAll('ytmusic-player-queue-item')], x = (e, s) => ((e.querySelector(s) || {}).textContent || '').trim();
-    const a = Math.max(0, q.findIndex(e => e.hasAttribute('selected')));
-    lista('cola', q.map((e, i) => ({ i, titulo: x(e, '.song-title'), artista: x(e, '.byline'), ya: i === a })).slice(a, a + 40));
+    const q = filas(), x = (e, s) => ((e.querySelector(s) || {}).textContent || '').trim();
+    const a = Math.max(0, q.findIndex(f => f.ya));
+    lista('cola', q.map(({ e }, i) => ({ i, titulo: x(e, '.song-title'), artista: x(e, '.byline'), ya: i === a })).slice(a, a + 40));
   };
   // ---- YouTube con video: solo se muestra el reproductor, con sus propios controles ----
   const pedir = async (que, mas) => (await fetch('/youtubei/v1/' + que + '?prettyPrint=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: ytcfg.get('INNERTUBE_CONTEXT'), ...mas }) })).json();
@@ -124,15 +152,12 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
     if (yt && d.t === 'ytmias') mias();
     if (yt && d.t === 'ytabrir') abrirLista(d.q);
     if (sitio && d.t === 'ytponer') poner(d.q);
-    if (yt && d.t === 'ytsalto') { const q = document.querySelectorAll('ytmusic-player-queue-item')[+d.q], b = q && q.querySelector('ytmusic-play-button-renderer'); if (b) b.click(); }
+    if (yt && d.t === 'ytsalto') { quiere = true; clicFila(filas()[+d.q]); }
     if (d.t === 'pausa') { quiere = false; for (const x of vistos) x.pause(); }
     if (d.t === 'sigue') { quiere = true; if (m) m.play().catch(() => {}); }
     if (yv && d.t === 'sig') { const b = document.querySelector('.ytp-next-button'); if (b) b.click(); }
     else if (yv && d.t === 'ant') { const p = rep(); if (p && p.getCurrentTime && p.getCurrentTime() > 5) irA(0); else if (history.length > 2) history.back(); }
-    else if (d.t === 'sig' || d.t === 'ant') {
-      const b = document.querySelector('ytmusic-player-bar ' + (d.t === 'sig' ? '.next-button' : '.previous-button'));
-      if (b) b.click();
-    }
+    else if (yt && (d.t === 'sig' || d.t === 'ant')) saltarTema(d.t === 'sig' ? 1 : -1);
   });
   // tiempo del tema; en un anuncio no hay barra, porque no se puede adelantar
   const rep = () => document.querySelector('#movie_player');
@@ -157,6 +182,7 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
     const m = actual(), md = navigator.mediaSession.metadata;
     const s = { suena: !!(m && !m.paused && !m.ended && (sitio || (m.currentTime > 0 && m.readyState > 2))), titulo: sitio && md && (yt || location.pathname === '/watch') ? md.title : '', artista: sitio && md ? md.artist : '',
       tapa: sitio && md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '' };
+    if (yt) s.id = s.titulo ? idAhora() : '';
     const j = JSON.stringify(s);
     if (j !== ultimo) { ultimo = j; chrome.webview.postMessage({ c: 'web', f: sitio, ...s }); }
   }, 700);

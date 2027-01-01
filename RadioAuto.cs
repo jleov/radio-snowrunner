@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.3.0"; // la cambia publicar.ps1
+  public const string Version = "1.3.1"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -387,6 +387,7 @@ class Radio : Form {
       c.WebMessageReceived += (s, e) => {
         var d = js.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
         if ((string)d["c"] == "video") { if ((string)d["op"] == "max") Maximizar(!max); else if (max) Maximizar(false); else Achicar(); }
+        else if ((string)d["c"] == "nota") Programa.Log(Convert.ToString(d["x"]));
         else if ((string)d["c"] == "tiempo") { d.Remove("c"); d["t"] = "tiempo"; Ui(d); }
         else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
         else if ((string)d["c"] == "ytsesion") { if (entrando && (bool)d["si"]) FinCuenta(); d["t"] = "ytsesion"; Ui(d); }

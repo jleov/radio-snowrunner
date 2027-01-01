@@ -107,7 +107,7 @@ function callar(){ clearTimeout(reint); if(audio){audio.onerror=audio.onended=au
 function tocar(){
  suena=true; aviso=''; titulo='';
  if(C.fuente==='spotify'){callar();host({c:'webpausa'});host({c:'spotify',op:'sigue'});}
- else if(C.fuente==='yt'){callar();yv={};host({c:'web',url:'https://music.youtube.com/'});}
+ else if(C.fuente==='yt'){callar();yv={};if(!yt.titulo&&C.ultMusica)host({c:'yt',f:'yt',op:'ytponer',q:C.ultMusica});else host({c:'web',url:'https://music.youtube.com/'});}
  else if(C.fuente==='ytv'){callar();yt={};if(!yv.titulo&&C.ultVideo)host({c:'yt',f:'ytv',op:'ytponer',q:C.ultVideo});else host({c:'web',url:'https://www.youtube.com/'});}
  else if(est().web){callar();yt={};yv={};aviso='Conectando…';host({c:'web',url:est().web});}
  else{ host({c:'webpausa'}); callar(); aviso='Conectando…';
@@ -123,6 +123,7 @@ const sonando=()=>C.fuente==='spotify'?!!sp.suena:esYt()?!!deYt().suena:suena;
 const alternar=()=>sonando()?pausar():esYt()&&deYt().titulo?(suena=true,host({c:'websigue'})):tocar();
 function saltar(d){
  if(C.fuente==='radio'){let l=[...Array(10).keys()].filter(i=>memoria(i)>=0).map(memoria);if(!l.length)l=C.estaciones.map((e,i)=>i);const p=l.indexOf(C.ultima);elegir(l[p<0?(d>0?0:l.length-1):(p+d+l.length)%l.length]);}
+ else if(esYt()&&!deYt().titulo){if(C.fuente==='ytv'?C.ultVideo:C.ultMusica)tocar();else avisar(C.fuente==='ytv'?'Primero elegí un video':'Primero elegí una música');}
  else host({c:esYt()?'websalto':'spotify',op:d>0?'sig':'ant'});
 }
 function fuente(f){ if(f===C.fuente)return; if(sonando())pausar(); callar(); C.fuente=f; host({c:'fuente',f}); guardar(); if(f==='spotify'&&!sp.hay){sonido();pintar();}else tocar(); }
@@ -254,7 +255,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.t==='version'){if(d.error)version(d.error,'Probar de nuevo',false);else if(d.hay)version('Hay una nueva, la '+d.version+(d.notas?': '+d.notas:''),'Instalar',true);else version('Ya tenés la última.','Buscar actualizaciones',false);}
  if(d.t==='ytsesion'){if(d.si&&!C.ytSesion)avisar('Sesión iniciada');if(!!C.ytSesion!==d.si){C.ytSesion=d.si;guardar();}cuenta();}
  if(d.t==='titulo'&&+d.n===C.ultima){titulo=d.x;pintar();}
- if(d.t==='web'){if(d.f==='yt')yt=d;else if(d.f==='ytv')yv=d;else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
+ if(d.t==='web'){if(d.f==='yt'){yt=d;if(d.id&&d.id!==C.ultMusica){C.ultMusica=d.id;guardar();}}else if(d.f==='ytv')yv=d;else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
  if(d.t==='weblista')sonido();
  if(d.t==='tiempo'){if(Date.now()<quieta&&Math.abs(d.pos-T[d.f].pos)>2&&d.dur===T[d.f].dur)return;T[d.f]={pos:d.pos,dur:d.dur};if(C.fuente===d.f)barra();}
  if(d.t==='spotify'){sp=d;if(C.fuente==='spotify')pintar();}
