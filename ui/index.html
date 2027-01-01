@@ -105,7 +105,8 @@ function tocar(){
   if(!cab){cab=Cabina();audio=new Audio();cab.ctx.createMediaElementSource(audio).connect(cab.entrada);}
   audio.onplaying=()=>{aviso='';pintar();};
   audio.onerror=audio.onended=()=>{aviso='Sin señal. Reintentando…';pintar();clearTimeout(reint);reint=setTimeout(()=>{if(suena)tocar();},4000);};
-  audio.src='/s/'+C.estaciones.indexOf(est())+'?'+Date.now(); audio.play().catch(()=>{}); }
+  // las listas .m3u8 las reproduce el navegador directo; el resto pasa por el programa, que lee el nombre del tema
+  audio.crossOrigin='anonymous';audio.src=/\.m3u8(\?|$)/.test(est().url)?est().url:'/s/'+C.estaciones.indexOf(est())+'?'+Date.now(); audio.play().catch(()=>{}); }
  sonido(); pintar();
 }
 function pausar(){ suena=false; aviso=''; callar(); if(esWeb())host({c:'webpausa'}); if(C.fuente==='spotify')host({c:'spotify',op:'pausa'}); pintar(); }

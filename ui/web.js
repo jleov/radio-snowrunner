@@ -93,7 +93,7 @@
   setInterval(() => {
     if (yt && window.ytcfg && ytcfg.get('INNERTUBE_CONTEXT') && conSesion() !== sesion) { sesion = conSesion(); chrome.webview.postMessage({ c: 'ytsesion', si: sesion }); }
     const m = actual(), md = navigator.mediaSession.metadata;
-    const s = { suena: !!(m && !m.paused && !m.ended), titulo: yt && md ? md.title : '', artista: yt && md ? md.artist : '',
+    const s = { suena: !!(m && !m.paused && !m.ended && (yt || (m.currentTime > 0 && m.readyState > 2))), titulo: yt && md ? md.title : '', artista: yt && md ? md.artist : '',
       tapa: yt && md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '' };
     const j = JSON.stringify(s);
     if (j !== ultimo) { ultimo = j; chrome.webview.postMessage({ c: 'web', yt, ...s }); }

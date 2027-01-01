@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.0.0"; // la cambia publicar.ps1
+  public const string Version = "1.0.1"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -228,6 +228,12 @@ class Radio : Form {
       var c = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(rutaCfg));
       var vistas = c.ContainsKey("vistas") ? ((System.Collections.ArrayList)c["vistas"]).Cast<string>().ToList() : deFabrica.Take(10).Select(clave).ToList();
       var est = (System.Collections.ArrayList)c["estaciones"]; var hay = est.Cast<Dictionary<string, object>>().Select(clave).ToList();
+      foreach (var e in deFabrica.Where(e => e.ContainsKey("antes"))) { // cambió la señal de una emisora: se reemplaza donde esté, con su número y su nombre
+        string a = (string)e["antes"], b = clave(e); bool esta = hay.Contains(b);
+        for (int i = est.Count - 1; i >= 0; i--) { var v = (Dictionary<string, object>)est[i]; if (clave(v) != a) continue; if (esta) continue; v.Remove("web"); v.Remove("url"); v["url"] = b; esta = true; hay.Add(b); }
+        if (c.ContainsKey("memorias")) { var m = (System.Collections.ArrayList)c["memorias"]; for (int i = 0; i < m.Count; i++) if ((string)m[i] == a) m[i] = b; }
+        if (vistas.Contains(a) && !vistas.Contains(b)) vistas.Add(b);
+      }
       foreach (var e in deFabrica) if (!vistas.Contains(clave(e))) { vistas.Add(clave(e)); if (!hay.Contains(clave(e))) est.Add(e); }
       c["vistas"] = vistas; c["version"] = Programa.Version; return js.Serialize(c);
     } catch { }
