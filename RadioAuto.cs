@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.4.0"; // la cambia publicar.ps1
+  public const string Version = "1.5.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -53,6 +53,19 @@ class Servidor {
       if (Programa.Intento > 0 && i < 25 && !Programa.Prueba) { Thread.Sleep(200); continue; } l = new TcpListener(IPAddress.Loopback, 0); l.Start(); break; }
     Puerto = ((IPEndPoint)l.LocalEndpoint).Port; new Thread(Escuchar) { IsBackground = true }.Start(); }
   void Escuchar() { while (true) { var c = l.AcceptTcpClient(); new Thread(() => { try { Atender(c); } catch { } finally { c.Close(); } }) { IsBackground = true }.Start(); } }
+  // el video para el celular: se espera la foto siguiente a la que ya tiene
+  readonly object clipL = new object(); byte[] clip; int clipN; DateTime clipPide; public Action PedirClip;
+  public void PonerClip(byte[] b) { lock (clipL) { clip = b; clipN++; Monitor.PulseAll(clipL); } }
+  void Clip(Stream s, int n) {
+    byte[] b = null; int k = 0;
+    lock (clipL) {
+      if ((DateTime.UtcNow - clipPide).TotalSeconds > 1) { if ((DateTime.UtcNow - clipPide).TotalSeconds > 5) clip = null; clipPide = DateTime.UtcNow; PedirClip(); }
+      var fin = DateTime.UtcNow.AddSeconds(1.5); while (clip == null || clipN == n) { var q = fin - DateTime.UtcNow; if (q <= TimeSpan.Zero || !Monitor.Wait(clipL, q)) break; }
+      if (clip != null && clipN != n) { b = clip; k = clipN; }
+    }
+    if (b == null) { Cab(s, "204 No Content", "image/jpeg", 0); return; }
+    Cab(s, "200 OK", "image/jpeg\r\nX-Foto: " + k, b.Length); s.Write(b, 0, b.Length);
+  }
   static void Cab(Stream s, string estado, string tipo, long largo) {
     var b = Encoding.ASCII.GetBytes("HTTP/1.1 " + estado + "\r\nContent-Type: " + tipo + "\r\nCache-Control: no-store\r\nConnection: close\r\n" + (largo >= 0 ? "Content-Length: " + largo + "\r\n" : "") + "\r\n");
     s.Write(b, 0, b.Length);
@@ -69,6 +82,7 @@ class Servidor {
     else if (ruta == "/cfg") Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Cfg()));
     else if (ruta == "/estado" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Estado));
     else if (ruta == "/lista" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Lista));
+    else if (ruta == "/clip" && deck) { int n; int.TryParse(pedido[1].Substring(pedido[1].IndexOf('=') + 1), out n); Clip(s, n); }
     else if (ruta == "/tapa" && deck) Mandar(s, "text/plain", Encoding.UTF8.GetBytes(Tapa));
     else if (ruta == "/orden" && pedido[0] == "POST" && deck) { // el encabezado propio impide que una página web mande órdenes
       var q = System.Web.HttpUtility.ParseQueryString(pedido[1].Contains("?") ? pedido[1].Substring(pedido[1].IndexOf('?') + 1) : "");
@@ -233,6 +247,7 @@ class Radio : Form {
     lugar = Location; Redondear(36);
     Controls.Add(ui);
     cfg = Cargar();
+    srv.PedirClip = () => { if (listo) BeginInvoke((Action)(() => { if (web != null && webUrl.Contains("www.youtube.com")) AWeb(new { t = "clip" }); })); };
     srv.Cfg = () => cfg; srv.Orden = (op, v) => { if (!listo) return false; if (op == "mostrar") BeginInvoke((Action)Alternar); else if (op == "abrir") BeginInvoke((Action)Abrir); else if (Programa.Prueba && op == "ventana") BeginInvoke((Action)(() => { ventanaPrueba = (IntPtr)long.Parse(v); reloj.Start(); })); else Ui(new { t = "orden", op, v }); return true; }; srv.Titulo = (n, x) => Ui(new { t = "titulo", n, x }); sp.Aviso = o => Ui(o);
     Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); icono = new NotifyIcon { Icon = Icon, Text = "Radio de auto (Ctrl + F9)", Visible = true, ContextMenu = new ContextMenu(new[] {
       new MenuItem("Mostrar la radio", (s, e) => Abrir()), new MenuItem("Cerrar la radio", (s, e) => Close()) }) };
@@ -385,7 +400,9 @@ class Radio : Form {
       var c = web.V.CoreWebView2; c.IsMuted = Programa.Prueba;
       c.NewWindowRequested += (s, e) => { if (webUrl != YT && !entrando) e.Handled = true; }; // publicidad emergente
       c.WebMessageReceived += (s, e) => {
-        var d = js.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
+        var crudo = e.WebMessageAsJson;
+        if (crudo.StartsWith("\"F")) { if (webUrl.Contains("www.youtube.com") && crudo.Length < 2000000) try { srv.PonerClip(Convert.FromBase64String(e.TryGetWebMessageAsString().Substring(1))); } catch (FormatException) { } return; } // una foto del video para el celular
+        var d = js.Deserialize<Dictionary<string, object>>(crudo);
         if ((string)d["c"] == "video") { if ((string)d["op"] == "max") Maximizar(!max); else if (max) Maximizar(false); else Achicar(); }
         else if ((string)d["c"] == "ytaviso") { d["t"] = "ytaviso"; Ui(d); }
         else if ((string)d["c"] == "nota") Programa.Log(Convert.ToString(d["x"]));

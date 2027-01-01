@@ -156,7 +156,7 @@ function barra(){const t=T[C.fuente],hay=!!t&&t.dur>0;$('barra').hidden=!hay;$('
  if(hay&&!moviendo){$('br').max=t.dur;$('br').value=t.pos;$('bp').textContent=reloj(t.pos);$('bd').textContent=reloj(t.dur);}
  if(infoE)informar(infoE,infoT);}
 function irA(s){const t=T[C.fuente];if(!t||!(t.dur>0))return;t.pos=Math.max(0,Math.min(t.dur-1,Math.round(s)));quieta=Date.now()+1500;host({c:'pos',f:C.fuente,v:t.pos});barra();}
-let infoAntes='';function informar(e,tapa){infoE=e;infoT=tapa;const tt=T[e.fuente]||{};e.pos=tt.pos||0;e.dur=tt.dur||0;e.tapa=tapa?tapa.length+'-'+tapa.slice(-24).replace(/\W/g,''):'';const j=JSON.stringify(e);if(j!==infoAntes){infoAntes=j;host({c:'estado',e,tapa});}}
+let infoAntes='';function informar(e,tapa){infoE=e;infoT=tapa;const tt=T[e.fuente]||{};e.pos=tt.pos||0;e.dur=tt.dur||0;if(e.fuente==='ytv'&&yv.titulo&&yv.id){e.video=yv.id;e.anuncio=!!tt.aviso;}e.tapa=tapa?tapa.length+'-'+tapa.slice(-24).replace(/\W/g,''):'';const j=JSON.stringify(e);if(j!==infoAntes){infoAntes=j;host({c:'estado',e,tapa});}}
 function camara(){if(!J.cabina){avisar(J.nombre?'La cabina todavía no está calibrada en '+J.nombre:'Sin juego, el sonido va normal');return;}C.dentro=!C.dentro;sonido();pintar();guardar();}
 function pintar(){
  $('pv').firstChild.style.transform=`rotate(${-140+280*C.vol}deg)`; $('rv').textContent='Volumen '+Math.round(C.vol*100);
@@ -261,7 +261,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.t==='titulo'&&+d.n===C.ultima){titulo=d.x;pintar();}
  if(d.t==='web'){if(d.f==='yt'){yt=d;if(d.id&&d.id!==C.ultMusica){C.ultMusica=d.id;guardar();}}else if(d.f==='ytv'){yv=d;if(d.id&&d.id!==C.ultVideo){C.ultVideo=d.id;guardar();}}else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
  if(d.t==='weblista')sonido();
- if(d.t==='tiempo'){if(Date.now()<quieta&&Math.abs(d.pos-T[d.f].pos)>2&&d.dur===T[d.f].dur)return;T[d.f]={pos:d.pos,dur:d.dur};if(C.fuente===d.f)barra();}
+ if(d.t==='tiempo'){if(Date.now()<quieta&&Math.abs(d.pos-T[d.f].pos)>2&&d.dur===T[d.f].dur)return;T[d.f]={pos:d.pos,dur:d.dur,aviso:d.aviso};if(C.fuente===d.f)barra();}
  if(d.t==='spotify'){sp=d;if(C.fuente==='spotify')pintar();}
  if(d.t==='juegocerrado'&&sonando())pausar();
 });

@@ -32,6 +32,22 @@
   const idAhora = () => { try { return rep().getVideoData().video_id || ''; } catch (e) { return ''; } };
   const clicFila = f => { const b = f && f.e.querySelector('ytmusic-play-button-renderer'); if (b) b.click(); return !!b; };
   // Anterior y Siguiente: primero el botón de YouTube Music; si el tema no cambió, por la lista; y si tampoco, abriendo el tema
+  // el video para el celular: fotos chicas del reproductor, solo mientras alguien lo mira desde el Deck
+  let clipHasta = 0, clipAnda = false, clipT = -1, clipUlt = 0, lienzo = null;
+  const clipFoto = () => {
+    clipAnda = Date.now() < clipHasta; if (!clipAnda) return;
+    const t0 = performance.now(), v = document.querySelector('#movie_player video');
+    try {
+      if (v && v.videoWidth && v.readyState > 1 && (v.currentTime !== clipT || Date.now() - clipUlt > 1000)) {
+        clipT = v.currentTime; clipUlt = Date.now(); const k = Math.min(640 / v.videoWidth, 480 / v.videoHeight, 1), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
+        if (!lienzo || lienzo.width !== w || lienzo.height !== h) { lienzo = document.createElement('canvas'); lienzo.width = w; lienzo.height = h; }
+        lienzo.getContext('2d', { alpha: false, willReadFrequently: true }).drawImage(v, 0, 0, w, h);
+        const s = lienzo.toDataURL('image/jpeg', .65); // convertToBlob espera a que la página esté libre y tarda cien veces más
+        chrome.webview.postMessage('F' + s.slice(s.indexOf(',') + 1));
+      }
+    } catch (e) {}
+    setTimeout(clipFoto, Math.max(5, 40 - (performance.now() - t0))); // hasta 25 por segundo
+  };
   let vez = 0;
   const saltarTema = d => {
     const n = ++vez, antes = idAhora(), q = filas(), a = q.findIndex(f => f.ya), va = a < 0 ? null : q[a + d];
@@ -172,6 +188,7 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
     if (sitio && d.t === 'ytbuscar') buscar(d.q);
     if (sitio && d.t === 'ytcola') yv ? colaVideo() : cola();
     if (yv && d.t === 'max') document.documentElement.classList.toggle('rsrmax', d.v);
+    if (yv && d.t === 'clip') { clipHasta = Date.now() + 3000; if (!clipAnda) clipFoto(); }
     if (sitio && d.t === 'pos') irA(+d.v);
     if (sitio && d.t === 'ytmias') yv ? misVideos() : mias();
     if (sitio && d.t === 'ytabrir') yv ? abrirVideos(d.q) : abrirLista(d.q);
@@ -190,8 +207,9 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
   const verTiempo = () => {
     const p = rep(), m = actual(); let pos = 0, dur = 0;
     try { if (p && p.getDuration) { pos = p.getCurrentTime(); dur = p.getDuration(); } else if (m) { pos = m.currentTime; dur = m.duration; } } catch (e) {}
-    if (anuncio() || !isFinite(dur) || !(dur > 0)) pos = dur = 0;
-    const t = { c: 'tiempo', f: sitio, pos: Math.floor(pos), dur: Math.floor(dur) }, j = JSON.stringify(t);
+    const aviso = anuncio(), vivo = !aviso && dur > 86400; // un video en vivo no tiene duración: sin barra
+    if (aviso || vivo || !isFinite(dur) || !(dur > 0)) pos = dur = 0;
+    const t = { c: 'tiempo', f: sitio, pos: Math.floor(pos), dur: Math.floor(dur), aviso }, j = JSON.stringify(t);
     if (j !== tiempo) { tiempo = j; chrome.webview.postMessage(t); }
   };
   const irA = s => {
