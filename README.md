@@ -19,6 +19,7 @@ Para tener lo último: **Ajustes** y **Buscar actualizaciones**. Tus radios y tu
 - 10 botones para guardar tus radios, como en un auto: tocás para escuchar y mantenés apretado para guardar.
 - En SnowRunner, adentro de la cabina se escucha fuerte; en tercera persona, más bajo y apagado, como si saliera del camión. Detecta la cámara sola. En los demás juegos el sonido es normal, hasta que se calibre cada uno.
 - Busca y pone temas de YouTube Music, y también tus listas si iniciás sesión.
+- Barra de tiempo en YouTube Music y Spotify, para adelantar o retroceder la canción.
 - Mientras jugás queda chica y transparente en una esquina.
 
 | Tecla | Acción |

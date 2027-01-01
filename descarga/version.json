@@ -1,5 +1,5 @@
 {
-    "sha256":  "8b1c4a2340e1fd9c98f6073cb3174c31462f3659f1ed97a00407c6e8773bfcc9",
-    "version":  "1.1.0",
-    "notas":  "Funciona con ETS2, ATS, otros juegos o sin juego"
+    "sha256":  "3d5ef15bbc4ac3901ddfac79b328266410b94748e999527204334d902e256e33",
+    "version":  "1.2.0",
+    "notas":  "Barra de tiempo para adelantar o retroceder en YouTube Music y Spotify"
 }

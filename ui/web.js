@@ -78,6 +78,7 @@
     if (d.t === 'sonido') { est = d; aplicar(); }
     if (yt && d.t === 'ytbuscar') buscar(d.q);
     if (yt && d.t === 'ytcola') cola();
+    if (yt && d.t === 'pos') irA(+d.v);
     if (yt && d.t === 'ytmias') mias();
     if (yt && d.t === 'ytabrir') abrirLista(d.q);
     if (yt && d.t === 'ytponer') poner(d.q);
@@ -89,9 +90,26 @@
       if (b) b.click();
     }
   });
+  // tiempo del tema; en un anuncio no hay barra, porque no se puede adelantar
+  const rep = () => document.querySelector('#movie_player');
+  const anuncio = () => !!document.querySelector('.ad-showing, .ad-interrupting');
+  let tiempo = '';
+  const verTiempo = () => {
+    const p = rep(), m = actual(); let pos = 0, dur = 0;
+    try { if (p && p.getDuration) { pos = p.getCurrentTime(); dur = p.getDuration(); } else if (m) { pos = m.currentTime; dur = m.duration; } } catch (e) {}
+    if (anuncio() || !isFinite(dur) || !(dur > 0)) pos = dur = 0;
+    const t = { c: 'tiempo', pos: Math.floor(pos), dur: Math.floor(dur) }, j = JSON.stringify(t);
+    if (j !== tiempo) { tiempo = j; chrome.webview.postMessage(t); }
+  };
+  const irA = s => {
+    const p = rep(), m = actual(); if (!(s >= 0) || anuncio()) return;
+    if (p && p.seekTo) p.seekTo(s, true); else if (m) m.currentTime = s;
+    setTimeout(verTiempo, 150);
+  };
   let sesion = null;
   setInterval(() => {
     if (yt && window.ytcfg && ytcfg.get('INNERTUBE_CONTEXT') && conSesion() !== sesion) { sesion = conSesion(); chrome.webview.postMessage({ c: 'ytsesion', si: sesion }); }
+    if (yt) verTiempo();
     const m = actual(), md = navigator.mediaSession.metadata;
     const s = { suena: !!(m && !m.paused && !m.ended && (yt || (m.currentTime > 0 && m.readyState > 2))), titulo: yt && md ? md.title : '', artista: yt && md ? md.artist : '',
       tapa: yt && md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '' };

@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.1.0"; // la cambia publicar.ps1
+  public const string Version = "1.2.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -136,13 +136,14 @@ class Servidor {
 }
 
 class Spotify {
-  public Action<object> Aviso; public volatile bool Activo; string ult = "", temaTapa = "", tapa = "";
+  public Action<object> Aviso; public volatile bool Activo; string ult = "", ultTiempo = "", temaTapa = "", tapa = "";
   GlobalSystemMediaTransportControlsSessionManager g;
   public Spotify() { var t = new Thread(Bucle) { IsBackground = true }; t.SetApartmentState(ApartmentState.MTA); t.Start(); }
   static T E<T>(Windows.Foundation.IAsyncOperation<T> o) { for (int i = 0; o.Status == Windows.Foundation.AsyncStatus.Started; i++) { if (i > 600) throw new TimeoutException(); Thread.Sleep(5); } return o.GetResults(); }
   GlobalSystemMediaTransportControlsSession Ses() {
     if (g == null) g = E(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
-    return g.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0);
+    var app = Programa.Prueba ? Environment.GetEnvironmentVariable("RADIO_SMTC") ?? "spotify" : "spotify";
+    return g.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.IndexOf(app, StringComparison.OrdinalIgnoreCase) >= 0);
   }
   void Bucle() {
     while (true) {
@@ -151,10 +152,14 @@ class Spotify {
     }
   }
   void Mirar() {
-    var s = Ses(); string titulo = "", artista = ""; bool suena = false;
+    var s = Ses(); string titulo = "", artista = ""; bool suena = false; int pos = 0, dur = 0;
     if (s != null) {
       var m = E(s.TryGetMediaPropertiesAsync()); titulo = m.Title; artista = m.Artist;
       suena = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+      var l0 = s.GetTimelineProperties(); // Spotify avisa cada tanto: entre aviso y aviso se suma lo que pasó
+      var p0 = l0.Position; if (suena && l0.LastUpdatedTime.Year > 2000) p0 += DateTimeOffset.Now - l0.LastUpdatedTime;
+      lock (this) if (l0.LastUpdatedTime < movido && (DateTimeOffset.Now - movido).TotalSeconds < 8) p0 = l0.StartTime + TimeSpan.FromSeconds(movidoA) + (suena ? DateTimeOffset.Now - movido : TimeSpan.Zero); // todavía no avisó el salto
+      dur = (int)(l0.EndTime - l0.StartTime).TotalSeconds; pos = Math.Max(0, Math.Min(dur, (int)(p0 - l0.StartTime).TotalSeconds));
       if (titulo + artista != temaTapa) {
         tapa = "";
         if (m.Thumbnail != null) try {
@@ -163,8 +168,14 @@ class Spotify {
         temaTapa = titulo + artista;
       }
     } else { tapa = temaTapa = ""; }
+    if (pos + "/" + dur != ultTiempo) { ultTiempo = pos + "/" + dur; Aviso(new { t = "tiempo", f = "spotify", pos, dur }); }
     var k = (s != null) + titulo + artista + suena + tapa.Length;
     if (k != ult) { ult = k; Aviso(new { t = "spotify", hay = s != null, titulo, artista, suena, tapa }); }
+  }
+  DateTimeOffset movido; int movidoA;
+  public void Ir(int seg) {
+    lock (this) { movido = DateTimeOffset.Now; movidoA = seg; }
+    Task.Run(() => { try { var s = Ses(); if (s != null) { E(s.TryChangePlaybackPositionAsync((s.GetTimelineProperties().StartTime + TimeSpan.FromSeconds(seg)).Ticks)); } } catch (Exception e) { Programa.Log("spotify tiempo: " + e.Message); } });
   }
   public void Op(string op) {
     Task.Run(() => { try {
@@ -278,6 +289,7 @@ class Radio : Form {
         case "estado": srv.Estado = js.Serialize(d["e"]); srv.Tapa = x("tapa"); break;
         case "fuente": sp.Activo = x("f") == "spotify"; if (!sp.Activo) DevolverSpotify(); break;
         case "spotify": sp.Op(x("op")); break;
+        case "pos": { int seg = (int)Convert.ToDouble(d["v"]); if (x("f") == "spotify") sp.Ir(seg); else AWeb(new { t = "pos", v = seg }); break; }
         case "web": await AbrirWeb(x("url")); break;
         case "webpausa": AWeb(new { t = "pausa" }); break;
         case "websigue": AWeb(new { t = "sigue" }); break;
@@ -345,7 +357,8 @@ class Radio : Form {
       c.NewWindowRequested += (s, e) => { if (!webUrl.Contains("music.youtube.com")) e.Handled = true; }; // publicidad emergente
       c.WebMessageReceived += (s, e) => {
         var d = js.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
-        if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("music.youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
+        if ((string)d["c"] == "tiempo") { d.Remove("c"); d["t"] = "tiempo"; d["f"] = "yt"; Ui(d); }
+        else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("music.youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
         else if ((string)d["c"] == "ytsesion") { if (entrando && (bool)d["si"]) FinCuenta(); d["t"] = "ytsesion"; Ui(d); }
         else if ((string)d["c"] == "ytlista") { d.Remove("c"); srv.Lista = js.Serialize(d); d["t"] = "ytlista"; Ui(d); } else if ((string)d["c"] == "web") { d["t"] = "web"; d.Remove("c"); Ui(d); }
       };
