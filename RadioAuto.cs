@@ -1,4 +1,4 @@
-// Radio de auto para SnowRunner: ventana encima del juego, sin tocar sus archivos.
+// Radio de auto: ventana encima del juego (o sin juego), sin tocar sus archivos.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.0.1"; // la cambia publicar.ps1
+  public const string Version = "1.1.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -29,7 +29,10 @@ static class Programa {
     var it = a.FirstOrDefault(x => x.StartsWith("--intento=")); if (it != null) int.TryParse(it.Substring(10), out Intento);
     using (var unica = new Mutex(false, Prueba ? "RadioAutoPrueba" : "RadioAutoSnowRunner")) {
       bool nuevo; try { nuevo = unica.WaitOne(Intento > 0 ? 10000 : 0); } catch (AbandonedMutexException) { nuevo = true; }
-      if (!nuevo) { MessageBox.Show("La radio ya está abierta. Apretá F9 en el juego para verla.", "Radio"); return; }
+      if (!nuevo) { // ya está abierta: se agranda
+        try { var q = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8791/orden?op=abrir"); q.Method = "POST"; q.ContentLength = 0; q.Headers["X-Radio"] = "1"; q.Timeout = 3000; q.Proxy = null; q.GetResponse().Close(); }
+        catch { MessageBox.Show("La radio ya está abierta. Apretá Ctrl + F9 para verla.", "Radio"); }
+        return; }
       SetProcessDPIAware(); Actualizador.Limpiar();
       Directory.CreateDirectory(Datos);
       ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
@@ -213,8 +216,8 @@ class Radio : Form {
     lugar = Location; Redondear(36);
     Controls.Add(ui);
     cfg = Cargar();
-    srv.Cfg = () => cfg; srv.Orden = (op, v) => { if (!listo) return false; if (op == "mostrar") BeginInvoke((Action)Alternar); else Ui(new { t = "orden", op, v }); return true; }; srv.Titulo = (n, x) => Ui(new { t = "titulo", n, x }); sp.Aviso = o => Ui(o);
-    Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); icono = new NotifyIcon { Icon = Icon, Text = "Radio SnowRunner (F9)", Visible = true, ContextMenu = new ContextMenu(new[] {
+    srv.Cfg = () => cfg; srv.Orden = (op, v) => { if (!listo) return false; if (op == "mostrar") BeginInvoke((Action)Alternar); else if (op == "abrir") BeginInvoke((Action)Abrir); else if (Programa.Prueba && op == "ventana") BeginInvoke((Action)(() => { ventanaPrueba = (IntPtr)long.Parse(v); reloj.Start(); })); else Ui(new { t = "orden", op, v }); return true; }; srv.Titulo = (n, x) => Ui(new { t = "titulo", n, x }); sp.Aviso = o => Ui(o);
+    Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); icono = new NotifyIcon { Icon = Icon, Text = "Radio de auto (Ctrl + F9)", Visible = true, ContextMenu = new ContextMenu(new[] {
       new MenuItem("Mostrar la radio", (s, e) => Abrir()), new MenuItem("Cerrar la radio", (s, e) => Close()) }) };
     icono.DoubleClick += (s, e) => Abrir();
     Load += async (s, e) => { try { await Iniciar(); } catch (Exception x) { Programa.Log(x.ToString()); MessageBox.Show("No se pudo abrir la radio:\n" + x.Message, "Radio"); Close(); } };
@@ -248,7 +251,7 @@ class Radio : Form {
     ui.CoreWebView2.WebMessageReceived += (s, e) => Recibir(e.WebMessageAsJson);
     ui.CoreWebView2.ProcessFailed += (s, e) => { Programa.Log("navegador: " + e.ProcessFailedKind + " " + e.Reason + " " + e.ExitCode); if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) BeginInvoke((Action<bool>)Recuperar, e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited); };
     ui.CoreWebView2.Navigate("http://127.0.0.1:" + srv.Puerto + "/");
-    var t = new System.Windows.Forms.Timer { Interval = 30 }; t.Tick += (s, e) => Teclas(); if (!Programa.Prueba) t.Start();
+    var t = new System.Windows.Forms.Timer { Interval = 30 }; t.Tick += (s, e) => Teclas(); reloj = t; if (!Programa.Prueba) t.Start();
   }
   readonly Stopwatch vida = Stopwatch.StartNew();
   // Si se cae el navegador interno: se recarga la página o se vuelve a abrir la radio (como mucho 8 veces seguidas).
@@ -269,8 +272,8 @@ class Radio : Form {
       switch (x("c")) {
         case "guardar": cfg = js.Serialize(d["cfg"]); Guardar(); break;
         case "sonido":
-          sonido = new { t = "sonido", vol = d["vol"], dentro = d["dentro"], fuera = d["fuera"] }; AWeb(sonido);
-          if ((bool)d["spotify"]) { double v = Convert.ToDouble(d["vol"]) * ((bool)d["dentro"] ? 1 : Convert.ToDouble(d["fuera"])); VolumenSpotify((int)Math.Round(v * 100)); }
+          sonido = new { t = "sonido", vol = d["vol"], dentro = d["dentro"] /* null: sonido normal */, fuera = d["fuera"] }; AWeb(sonido);
+          if ((bool)d["spotify"]) { double v = Convert.ToDouble(d["vol"]) * (!false.Equals(d["dentro"]) ? 1 : Convert.ToDouble(d["fuera"])); VolumenSpotify((int)Math.Round(v * 100)); }
           break;
         case "estado": srv.Estado = js.Serialize(d["e"]); srv.Tapa = x("tapa"); break;
         case "fuente": sp.Activo = x("f") == "spotify"; if (!sp.Activo) DevolverSpotify(); break;
@@ -298,7 +301,7 @@ class Radio : Form {
           });
           break; }
         case "webver": await AbrirWeb("https://music.youtube.com/"); web.Mostrar(); break;
-        case "listo": listo = true; Ui(new { t = "vista", mini = chica }); if (Programa.Chica) { Programa.Chica = false; Achicar(); } if (cam == null) cam = new Camara { Aviso = v => { dentroJuego = v ? 1 : 0; Ui(new { t = "dentro", v }); } }; else if (dentroJuego >= 0) Ui(new { t = "dentro", v = dentroJuego == 1 }); break;
+        case "listo": listo = true; AvisarJuego(); Ui(new { t = "vista", mini = chica }); if (Programa.Chica) { Programa.Chica = false; Achicar(); } if (cam == null) cam = new Camara { Aviso = v => { dentroJuego = v ? 1 : 0; Ui(new { t = "dentro", v }); } }; else if (dentroJuego >= 0) Ui(new { t = "dentro", v = dentroJuego == 1 }); break;
         case "ocultar": Achicar(); break;
         case "mini": miniPos = x("pos"); miniTam = Convert.ToDouble(d["tam"]); miniOp = Convert.ToDouble(d["op"]) / 100; if (chica) Acomodar(); break;
         case "foco": Activate(); ui.Focus(); break;
@@ -367,45 +370,57 @@ class Radio : Form {
     SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) | 0x08080020);
     if (miniPos == "no") Hide(); else Show();
   }
-  void Achicar() { if (!chica) { chica = true; lugar = Location; Ui(new { t = "vista", mini = true }); Acomodar(); } if (juego != IntPtr.Zero) SetForegroundWindow(juego); }
+  void Achicar() { if (!chica) { chica = true; lugar = Location; Ui(new { t = "vista", mini = true }); Acomodar(); } if (juego != IntPtr.Zero && !Programa.Prueba) SetForegroundWindow(juego); }
   void Abrir() {
     if (chica) { chica = false; SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) & ~0x08000020); Opacity = 1; Region = null; Size = new Size((int)(860 * dpi), (int)(400 * dpi)); Location = lugar; Redondear(36); Ui(new { t = "vista", mini = false }); }
     Show(); Activate(); ui.Focus();
   }
   void Alternar() { if (chica) Abrir(); else Achicar(); }
-  protected override void WndProc(ref Message m) { if (m.Msg == 0x312) Alternar(); base.WndProc(ref m); }
+  protected override void WndProc(ref Message m) { if (m.Msg == 0x312) { int id = (int)m.WParam; if (id < 10) Alternar(); else if (id < 10 + Acciones.Length) Tecla(Acciones[id - 10]); } base.WndProc(ref m); }
   bool Recien(int k) { bool a = (GetAsyncKeyState(k) & 0x8000) != 0, b; antes.TryGetValue(k, out b); antes[k] = a; return a && !b; }
   bool CamaraAuto { get { return cam != null && cam.Hay; } }
   void Tecla(string k) { Ui(new { t = "tecla", k }); }
 
-  IntPtr ultVentana; bool ultJuego;
+  // ---- qué juego hay: en los no calibrados, sonido normal y teclas con Ctrl ----
+  IntPtr ultVentana, ventanaPrueba; bool ultJuego, ctrl, ctrlF9; int vuelta; string nombreJuego = ""; System.Windows.Forms.Timer reloj;
+  bool Calibrado { get { return nombreJuego == Juegos.Calibrado; } }
+  void AvisarJuego() { Ui(new { t = "juego", nombre = nombreJuego, cabina = Calibrado }); }
+  void PonerJuego(IntPtr h, uint p, string n) { bool otro = n != nombreJuego; juego = h; pidJuego = p; nombreJuego = n; if (otro) AvisarJuego(); }
   bool EsJuego(IntPtr h) {
-    if (h == ultVentana) return ultJuego;
-    ultVentana = h; ultJuego = false; uint p; GetWindowThreadProcessId(h, out p);
-    try { ultJuego = Process.GetProcessById((int)p).ProcessName.Equals("SnowRunner", StringComparison.OrdinalIgnoreCase); } catch { }
-    if (ultJuego) { juego = h; pidJuego = p; }
+    if (h == ultVentana && (ultJuego || vuelta % 30 != 0)) return ultJuego; // una ventana puede pasar a pantalla completa después
+    ultVentana = h; ultJuego = false; if (h == IntPtr.Zero || h == Handle) return false;
+    uint p; GetWindowThreadProcessId(h, out p); string n = null; try { n = Juegos.Nombre(h, p); } catch { }
+    if (n != null) { ultJuego = true; PonerJuego(h, p, n); }
     return ultJuego;
   }
-  int vuelta;
   void Teclas() {
-    var h = GetForegroundWindow(); bool enJuego = EsJuego(h), mia = h == Handle;
-    if (enJuego || mia) { if (!f9) f9 = RegisterHotKey(Handle, 1, 0x4000, 0x78); } else if (f9) { UnregisterHotKey(Handle, 1); f9 = false; }
-    if (enJuego && eraMia && !chica) Achicar(); if (enJuego || mia) eraMia = mia; // al volver al juego se achica sola
-    bool tec1 = Recien(0x31), ant = Recien(0x75), pau = Recien(0x76), sig = Recien(0x77), fue = Recien(0x79), cor = Recien(0x7A), mas = Recien(0x21), men = Recien(0x22);
-    if (enJuego) {
-      if (cor || (tec1 && !CamaraAuto)) Tecla("camara"); // la tecla 1 solo hace falta si no se pudo leer la cámara
+    vuelta++; var h = Programa.Prueba ? ventanaPrueba : GetForegroundWindow(); bool enJuego = EsJuego(h), mia = h == Handle, propio = enJuego && Calibrado;
+    if (!Programa.Prueba) {
+      if (!ctrlF9) ctrlF9 = RegisterHotKey(Handle, 2, 0x4002, 0x78);
+      if (propio || mia) { if (!f9) f9 = RegisterHotKey(Handle, 1, 0x4000, 0x78); } else if (f9) { UnregisterHotKey(Handle, 1); f9 = false; }
+      // en otros juegos las teclas van con Ctrl, porque solas suelen tener otro uso (en los de SCS, F7 es la asistencia)
+      if (enJuego && !propio) { if (!ctrl) { ctrl = true; for (int i = 0; i < ConCtrl.Length; i++) RegisterHotKey(Handle, 10 + i, i < 4 ? 0x4002u : 2u, (uint)ConCtrl[i]); } }
+      else if (ctrl) { ctrl = false; for (int i = 0; i < ConCtrl.Length; i++) UnregisterHotKey(Handle, 10 + i); }
     }
-    if (enJuego || mia) { if (ant) Tecla("ant"); if (pau) Tecla("pausa"); if (sig) Tecla("sig"); if (fue) Tecla("fuente"); if (mas) Tecla("mas"); if (men) Tecla("menos"); Mando(enJuego); }
-    if (pidJuego != 0 && ++vuelta % 60 == 0) { try { Process.GetProcessById((int)pidJuego).Dispose(); } catch { pidJuego = 0; juego = IntPtr.Zero; Ui(new { t = "juegocerrado" }); } }
+    if (enJuego && eraMia && !chica) Achicar(); if (enJuego || mia) eraMia = mia; // al volver al juego se achica sola
+    bool tec1 = Recien(0x31), cor = Recien(0x7A); var toca = new bool[6]; for (int i = 0; i < 6; i++) toca[i] = Recien(ConCtrl[i]);
+    if (propio && (cor || (tec1 && !CamaraAuto))) Tecla("camara"); // la tecla 1 solo hace falta si no se pudo leer la cámara
+    if (propio || mia) for (int i = 0; i < 6; i++) if (toca[i]) Tecla(Acciones[i]);
+    if (enJuego || mia) Mando(enJuego);
+    if (vuelta % 60 == 0) {
+      if (pidJuego != 0) { try { Process.GetProcessById((int)pidJuego).Dispose(); } catch { bool era = Calibrado; PonerJuego(IntPtr.Zero, 0, ""); ultVentana = IntPtr.Zero; if (era) Ui(new { t = "juegocerrado" }); } }
+      else { IntPtr v; uint p; string n; if (!Programa.Prueba && Juegos.Abierto(out v, out p, out n)) PonerJuego(v, p, n); }
+    }
   }
+  static readonly int[] ConCtrl = { 0x75, 0x76, 0x77, 0x79, 0x21, 0x22 }; static readonly string[] Acciones = { "ant", "pausa", "sig", "fuente", "mas", "menos" };
   void Mando(bool enJuego) {
     if (sinMando > 0) { sinMando--; return; }
     XEstado e; bool hay = false; int b = 0;
     for (int i = 0; i < 4; i++) if (XInputGetState(i, out e) == 0) { hay = true; b |= e.b; }
     if (!hay) { sinMando = 70; mandoAntes = 0; return; }
     int n = b & ~mandoAntes; mandoAntes = b;
-    if (enJuego && (n & 0x80) != 0 && !CamaraAuto) Tecla("camara"); // R3
-    if ((b & 0x300) == 0x300) { if (++mantiene == 18) Alternar(); } else mantiene = 0; // LB + RB
+    if (enJuego && Calibrado && (n & 0x80) != 0 && !CamaraAuto) Tecla("camara"); // R3
+    if ((b & 0x300) == 0x300) { if (++mantiene == (enJuego && !Calibrado ? 34 : 18)) Alternar(); } else mantiene = 0; // LB + RB
     if (!chica && !enJuego) { if ((n & 8) != 0) Tecla("sig"); if ((n & 4) != 0) Tecla("ant"); if ((n & 1) != 0) Tecla("mas"); if ((n & 2) != 0) Tecla("menos"); if ((n & 0x1000) != 0) Tecla("pausa"); if ((n & 0x4000) != 0) Tecla("fuente"); if ((n & 0x2000) != 0) Achicar(); }
   }
 }

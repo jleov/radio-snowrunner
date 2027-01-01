@@ -7,7 +7,7 @@
   const vistos = new Set(), enlazados = new WeakSet();
   const aplicar = () => {
     if (cab) cab.poner(est.vol, est.dentro, est.fuera);
-    for (const m of vistos) if (!enlazados.has(m)) m.volume = est.vol * est.vol * (est.dentro ? .85 : est.fuera);
+    for (const m of vistos) if (!enlazados.has(m)) m.volume = est.vol * est.vol * (est.dentro === false ? est.fuera : .85);
   };
   const enlazar = m => {
     vistos.add(m);

@@ -1,4 +1,4 @@
-﻿RADIO DE AUTO PARA SNOWRUNNER
+﻿RADIO DE AUTO PARA SNOWRUNNER Y OTROS JUEGOS
 Para Windows 10 u 11.
 
 EMPEZAR
@@ -24,6 +24,12 @@ F10            radio, YouTube Music o Spotify
 RePág / AvPág  volumen
 La cámara se detecta sola: en cabina suena fuerte, afuera menos.
 F11            cambiar a mano entre cabina y afuera
+
+EN OTROS JUEGOS (ETS2, ATS...) O SIN JUEGO
+- Las mismas teclas van con Ctrl: Ctrl + F9 agranda o achica, Ctrl + F7 pausa.
+  Sin juego funciona solo Ctrl + F9.
+- El sonido es normal: cabina y afuera por ahora solo funcionan en SnowRunner.
+- Si no se ve, poné el juego en pantalla completa sin bordes o en ventana.
 
 Mientras jugás queda chica y transparente en una esquina. En «Ajustes» se
 cambia el lugar, el tamaño y la transparencia, o se oculta.

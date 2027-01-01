@@ -14,8 +14,9 @@ window.Cabina = function () {
     ctx: c, entrada: n.hp, medidor: n.medidor,
     poner(vol, dentro, fuera) {
       if (c.state === 'suspended') c.resume();
-      ir(n.lp.frequency, dentro ? 15000 : 750); ir(n.lp2.frequency, dentro ? 15000 : 1100);
-      ir(n.caja.gain, dentro ? 3 : 5); ir(n.amb.gain, dentro ? .85 : fuera); ir(n.vol.gain, vol * vol);
+      const sin = dentro === null; // sin cabina: el sonido tal cual
+      ir(n.hp.frequency, sin ? 10 : 55); ir(n.lp.frequency, sin ? 20000 : dentro ? 15000 : 750); ir(n.lp2.frequency, sin ? 20000 : dentro ? 15000 : 1100);
+      ir(n.caja.gain, sin ? 0 : dentro ? 3 : 5); ir(n.amb.gain, sin || dentro ? .85 : fuera); ir(n.vol.gain, vol * vol);
     }
   };
 };

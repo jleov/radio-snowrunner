@@ -1,6 +1,6 @@
-# Radio de auto para SnowRunner
+# Radio de auto para SnowRunner y otros juegos
 
-Una radio de auto que se ve encima de SnowRunner, en español. Trae radios de Paraguay y se le puede agregar cualquier otra, además de YouTube Music y Spotify.
+Una radio de auto que se ve encima del juego, en español. Nació para SnowRunner y funciona también con Euro Truck Simulator 2, American Truck Simulator, casi cualquier otro juego o sin ninguno. Trae radios de Paraguay y se le puede agregar cualquier otra, además de YouTube Music y Spotify.
 
 ![La radio](captura.png)
 
@@ -17,7 +17,7 @@ Para tener lo último: **Ajustes** y **Buscar actualizaciones**. Tus radios y tu
 ## Qué hace
 
 - 10 botones para guardar tus radios, como en un auto: tocás para escuchar y mantenés apretado para guardar.
-- Adentro de la cabina se escucha fuerte; en tercera persona, más bajo y apagado, como si saliera del camión. Detecta la cámara sola.
+- En SnowRunner, adentro de la cabina se escucha fuerte; en tercera persona, más bajo y apagado, como si saliera del camión. Detecta la cámara sola. En los demás juegos el sonido es normal, hasta que se calibre cada uno.
 - Busca y pone temas de YouTube Music, y también tus listas si iniciás sesión.
 - Mientras jugás queda chica y transparente en una esquina.
 
@@ -30,7 +30,11 @@ Para tener lo último: **Ajustes** y **Buscar actualizaciones**. Tus radios y tu
 | RePág / AvPág | Volumen |
 | F11 | Cambiar a mano entre cabina y afuera |
 
-No modifica los archivos del juego. Para saber qué cámara estás usando solo lee ese dato de la memoria del juego, sin escribir nada.
+Esas son las teclas en SnowRunner. **En otros juegos van con Ctrl** (Ctrl + F9, Ctrl + F7...), para no chocar con las del juego. Sin juego, Ctrl + F9 agranda y achica la radio. LB + RB se mantiene apretado 1 segundo.
+
+Si en un juego no se ve la radio, ponelo en pantalla completa sin bordes o en ventana.
+
+No modifica los archivos de ningún juego. En SnowRunner lee de la memoria qué cámara estás usando, sin escribir nada. De los demás solo mira el nombre del programa y si ocupa la pantalla.
 
 ## Tu cuenta
 
@@ -47,7 +51,8 @@ powershell -ExecutionPolicy Bypass -File compilar.ps1
 El programa queda en `dist`. En tu copia, cambiá la dirección de `Actualizar.cs` por la tuya.
 
 - `RadioAuto.cs`: ventanas, teclas y servidor local
-- `Camara.cs`: detección de la cámara
+- `Juegos.cs`: reconoce qué juego está abierto
+- `Camara.cs`: detección de la cámara en SnowRunner
 - `Audio.cs`: volumen de Spotify
 - `Actualizar.cs`: actualizaciones
 - `ui/`: pantalla de la radio y sonido de cabina
