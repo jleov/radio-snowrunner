@@ -19,7 +19,7 @@ using Microsoft.Web.WebView2.WinForms;
 using Windows.Media.Control;
 
 static class Programa {
-  public const string Version = "1.2.0"; // la cambia publicar.ps1
+  public const string Version = "1.3.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -196,8 +196,14 @@ class VentanaWeb : Form {
   }
   protected override bool ShowWithoutActivation { get { return true; } }
   // fuera de la pantalla en vez de oculta, así la página sigue sonando
-  public void Esconder() { Location = new Point(-20000, 0); }
-  public void Mostrar() { var a = Screen.PrimaryScreen.WorkingArea; Size = new Size(Math.Min(1150, a.Width), Math.Min(760, a.Height)); Location = new Point(a.X + (a.Width - Width) / 2, a.Y + (a.Height - Height) / 2); Activate(); }
+  public void Esconder() { Normal = false; Estilo(false); Opacity = 1; var b = new Rectangle(-20000, 0, 1150, 760); if (Bounds != b) Bounds = b; }
+  public bool Normal; // a la vista como ventana común, para elegir o iniciar sesión
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+  void Estilo(bool atraviesa) { int e = GetWindowLong(Handle, -20), n = atraviesa ? e | 0x08080020 : e & ~0x08000020; if (n != e) SetWindowLong(Handle, -20, n); }
+  // sin bordes, mostrando solo el video; en chico los clics la atraviesan
+  public void Poner(Rectangle b, double opacidad, bool tocable) { if (FormBorderStyle != FormBorderStyle.None) FormBorderStyle = FormBorderStyle.None; if (Bounds != b) Bounds = b; if (Opacity != opacidad) Opacity = opacidad; Estilo(!tocable); }
+  public void Mostrar() { Normal = true; FormBorderStyle = FormBorderStyle.Sizable; Opacity = 1; Estilo(false); var a = Screen.PrimaryScreen.WorkingArea; Size = new Size(Math.Min(1150, a.Width), Math.Min(760, a.Height)); Location = new Point(a.X + (a.Width - Width) / 2, a.Y + (a.Height - Height) / 2); Activate(); }
 }
 
 class Radio : Form {
@@ -296,7 +302,8 @@ class Radio : Form {
         case "websalto": AWeb(new { t = x("op") }); break;
         case "yt": // búsqueda, cola o tema elegido
           var pedido = new { t = x("op"), q = x("q") }; if (x("op") == "ytbuscar" || x("op") == "ytcola" || x("op") == "ytmias") srv.Lista = "{\"modo\":\"buscando\",\"items\":[]}";
-          if (webUrl.Contains("music.youtube.com") && webLista) AWeb(pedido); else { pendiente = pedido; await AbrirWeb("https://music.youtube.com/"); }
+          var lugarYt = x("f") == "ytv" ? "https://www.youtube.com/" : YT;
+          if (webUrl == lugarYt && webLista) AWeb(pedido); else { pendiente = pedido; await AbrirWeb(lugarYt); }
           break;
         case "ytentrar": case "ytsalir": await Cuenta(x("c") == "ytentrar"); break;
         case "buscarver": case "instalarver": {
@@ -312,7 +319,10 @@ class Radio : Form {
             }
           });
           break; }
-        case "webver": await AbrirWeb("https://music.youtube.com/"); web.Mostrar(); break;
+        case "webver": await AbrirWeb(YT); web.Mostrar(); break;
+        case "video": hayVideo = (bool)d["hay"]; tapado = (bool)d["tapado"]; if (d.ContainsKey("w")) { Func<string, int> z = k => (int)Math.Round(Convert.ToDouble(d[k])); hueco = new Rectangle(z("x"), z("y"), z("w"), z("h")); } AcomodarVideo(); break;
+        case "maximizar": Maximizar(!max); break;
+        case "apagar": Close(); break;
         case "listo": listo = true; AvisarJuego(); Ui(new { t = "vista", mini = chica }); if (Programa.Chica) { Programa.Chica = false; Achicar(); } if (cam == null) cam = new Camara { Aviso = v => { dentroJuego = v ? 1 : 0; Ui(new { t = "dentro", v }); } }; else if (dentroJuego >= 0) Ui(new { t = "dentro", v = dentroJuego == 1 }); break;
         case "ocultar": Achicar(); break;
         case "mini": miniPos = x("pos"); miniTam = Convert.ToDouble(d["tam"]); miniOp = Convert.ToDouble(d["op"]) / 100; if (chica) Acomodar(); break;
@@ -340,25 +350,45 @@ class Radio : Form {
   void FinCuenta() { entrando = false; web.Text = VentanaWeb.Titulo; web.Esconder(); }
   volatile Actualizador.Nueva nueva;
   void Reabrir() { Process.Start(Application.ExecutablePath, "--intento=1" + (Programa.Prueba ? " --prueba" : "")); Close(); }
+  // ---- el video de YouTube: en el hueco de la radio grande, debajo de la chica o en toda la pantalla ----
+  bool hayVideo, tapado, max; Rectangle hueco;
+  void AcomodarVideo() {
+    if (web == null || web.Normal) return;
+    if (!hayVideo) { if (max) { max = false; AWeb(new { t = "max", v = false }); } web.Esconder(); return; }
+    if (max) { var b = Screen.FromControl(this).Bounds; if (Programa.Prueba && !Programa.Visible) b.X -= 20000; web.Poner(b, 1, true); }
+    else if (chica) {
+      if (miniPos == "no") { web.Esconder(); return; }
+      int h = Width * 9 / 16, e = (int)(6 * dpi); web.Poner(new Rectangle(Left, miniPos.StartsWith("b") ? Top - h - e : Bottom + e, Width, h), Opacity, false);
+    }
+    else if (tapado || hueco.Width < 50) web.Esconder();
+    else web.Poner(new Rectangle(Left + hueco.X, Top + hueco.Y, hueco.Width, hueco.Height), 1, true);
+  }
+  void Maximizar(bool v) {
+    if (v && !hayVideo) return;
+    if (v && chica) Abrir(); max = v; AWeb(new { t = "max", v }); AcomodarVideo();
+    if (Programa.Prueba) return; if (v) { web.Activate(); web.V.Focus(); } else { Activate(); ui.Focus(); }
+  }
+  protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); if (!chica && !max && hayVideo) AcomodarVideo(); }
   Task webIniciando; string webPedida = "";
   async Task AbrirWeb(string url) {
     webPedida = url; // si piden otra mientras el navegador arranca, vale la última
     if (webIniciando == null) webIniciando = IniciarWeb();
     await webIniciando; if (webPedida != url) return;
     // YouTube Music no se recarga si ya está abierto; una radio sí, porque su clave vence
-    if (url == webUrl && url.Contains("music.youtube.com")) { AWeb(new { t = "sigue" }); return; }
+    if (url == webUrl && url.Contains("youtube.com")) { AWeb(new { t = "sigue" }); return; }
     webUrl = url; webLista = false; web.V.CoreWebView2.Navigate(url);
   }
   async Task IniciarWeb() {
-      web = new VentanaWeb(); web.Show();
-      web.AlCerrar = () => { if (entrando) { FinCuenta(); web.V.CoreWebView2.Navigate(YT); } }; // cerró sin entrar
+      web = new VentanaWeb { Owner = this }; web.Show(); // siempre por encima de la radio, que le deja su hueco
+      web.AlCerrar = () => { if (entrando) { FinCuenta(); web.V.CoreWebView2.Navigate(YT); } AcomodarVideo(); }; // cerró sin entrar
       await web.V.EnsureCoreWebView2Async(env);
       var c = web.V.CoreWebView2; c.IsMuted = Programa.Prueba;
-      c.NewWindowRequested += (s, e) => { if (!webUrl.Contains("music.youtube.com")) e.Handled = true; }; // publicidad emergente
+      c.NewWindowRequested += (s, e) => { if (webUrl != YT) e.Handled = true; }; // publicidad emergente
       c.WebMessageReceived += (s, e) => {
         var d = js.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
-        if ((string)d["c"] == "tiempo") { d.Remove("c"); d["t"] = "tiempo"; d["f"] = "yt"; Ui(d); }
-        else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("music.youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
+        if ((string)d["c"] == "video") { if ((string)d["op"] == "max") Maximizar(!max); else if (max) Maximizar(false); else Achicar(); }
+        else if ((string)d["c"] == "tiempo") { d.Remove("c"); d["t"] = "tiempo"; Ui(d); }
+        else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
         else if ((string)d["c"] == "ytsesion") { if (entrando && (bool)d["si"]) FinCuenta(); d["t"] = "ytsesion"; Ui(d); }
         else if ((string)d["c"] == "ytlista") { d.Remove("c"); srv.Lista = js.Serialize(d); d["t"] = "ytlista"; Ui(d); } else if ((string)d["c"] == "web") { d["t"] = "web"; d.Remove("c"); Ui(d); }
       };
@@ -382,13 +412,14 @@ class Radio : Form {
     Redondear((int)(18 * miniTam)); Opacity = Math.Max(.2, Math.Min(1, miniOp));
     SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) | 0x08080020);
     if (miniPos == "no") Hide(); else Show();
+    AcomodarVideo();
   }
-  void Achicar() { if (!chica) { chica = true; lugar = Location; Ui(new { t = "vista", mini = true }); Acomodar(); } if (juego != IntPtr.Zero && !Programa.Prueba) SetForegroundWindow(juego); }
+  void Achicar() { if (max) { max = false; AWeb(new { t = "max", v = false }); } if (!chica) { chica = true; lugar = Location; Ui(new { t = "vista", mini = true }); Acomodar(); } if (juego != IntPtr.Zero && !Programa.Prueba) SetForegroundWindow(juego); }
   void Abrir() {
     if (chica) { chica = false; SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) & ~0x08000020); Opacity = 1; Region = null; Size = new Size((int)(860 * dpi), (int)(400 * dpi)); Location = lugar; Redondear(36); Ui(new { t = "vista", mini = false }); }
-    Show(); Activate(); ui.Focus();
+    Show(); AcomodarVideo(); Activate(); ui.Focus();
   }
-  void Alternar() { if (chica) Abrir(); else Achicar(); }
+  void Alternar() { if (max) Maximizar(false); else if (chica) Abrir(); else Achicar(); }
   protected override void WndProc(ref Message m) { if (m.Msg == 0x312) { int id = (int)m.WParam; if (id < 10) Alternar(); else if (id < 10 + Acciones.Length) Tecla(Acciones[id - 10]); } base.WndProc(ref m); }
   bool Recien(int k) { bool a = (GetAsyncKeyState(k) & 0x8000) != 0, b; antes.TryGetValue(k, out b); antes[k] = a; return a && !b; }
   bool CamaraAuto { get { return cam != null && cam.Hay; } }
@@ -401,13 +432,13 @@ class Radio : Form {
   void PonerJuego(IntPtr h, uint p, string n) { bool otro = n != nombreJuego; juego = h; pidJuego = p; nombreJuego = n; if (otro) AvisarJuego(); }
   bool EsJuego(IntPtr h) {
     if (h == ultVentana && (ultJuego || vuelta % 30 != 0)) return ultJuego; // una ventana puede pasar a pantalla completa después
-    ultVentana = h; ultJuego = false; if (h == IntPtr.Zero || h == Handle) return false;
+    ultVentana = h; ultJuego = false; if (h == IntPtr.Zero || h == Handle || (web != null && h == web.Handle)) return false;
     uint p; GetWindowThreadProcessId(h, out p); string n = null; try { n = Juegos.Nombre(h, p); } catch { }
     if (n != null) { ultJuego = true; PonerJuego(h, p, n); }
     return ultJuego;
   }
   void Teclas() {
-    vuelta++; var h = Programa.Prueba ? ventanaPrueba : GetForegroundWindow(); bool enJuego = EsJuego(h), mia = h == Handle, propio = enJuego && Calibrado;
+    vuelta++; var h = Programa.Prueba ? ventanaPrueba : GetForegroundWindow(); bool enJuego = EsJuego(h), mia = h == Handle || (web != null && !web.Normal && h == web.Handle), propio = enJuego && Calibrado;
     if (!Programa.Prueba) {
       if (!ctrlF9) ctrlF9 = RegisterHotKey(Handle, 2, 0x4002, 0x78);
       if (propio || mia) { if (!f9) f9 = RegisterHotKey(Handle, 1, 0x4000, 0x78); } else if (f9) { UnregisterHotKey(Handle, 1); f9 = false; }
@@ -434,6 +465,6 @@ class Radio : Form {
     int n = b & ~mandoAntes; mandoAntes = b;
     if (enJuego && Calibrado && (n & 0x80) != 0 && !CamaraAuto) Tecla("camara"); // R3
     if ((b & 0x300) == 0x300) { if (++mantiene == (enJuego && !Calibrado ? 34 : 18)) Alternar(); } else mantiene = 0; // LB + RB
-    if (!chica && !enJuego) { if ((n & 8) != 0) Tecla("sig"); if ((n & 4) != 0) Tecla("ant"); if ((n & 1) != 0) Tecla("mas"); if ((n & 2) != 0) Tecla("menos"); if ((n & 0x1000) != 0) Tecla("pausa"); if ((n & 0x4000) != 0) Tecla("fuente"); if ((n & 0x2000) != 0) Achicar(); }
+    if (!chica && !enJuego) { if ((n & 8) != 0) Tecla("sig"); if ((n & 4) != 0) Tecla("ant"); if ((n & 1) != 0) Tecla("mas"); if ((n & 2) != 0) Tecla("menos"); if ((n & 0x1000) != 0) Tecla("pausa"); if ((n & 0x4000) != 0) Tecla("fuente"); if ((n & 0x2000) != 0) { if (max) Maximizar(false); else Achicar(); } }
   }
 }

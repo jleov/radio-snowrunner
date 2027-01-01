@@ -24,6 +24,8 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
 .txt{min-width:0;flex:1}
 #nom{font-size:33px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tit{font-size:17px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:24px;color:#eeb257}
+#hueco{display:none;flex:none;height:180px;width:320px;background:#000;border-radius:4px}.video #hueco{display:block}.video #nom{font-size:20px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4}
+.pres .g1{padding:0}.pres .apaga{color:#ff9c7a}
 #eq{width:100%;height:34px;display:block}
 .pres{grid-column:1/4;display:grid;grid-template-columns:repeat(10,1fr);gap:8px}
 .pres .num{min-height:52px;font-size:22px;padding:0}
@@ -58,11 +60,11 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
  <div class="lado"><div class="perilla" id="pv"><i></i></div><div class="rot" id="rv"></div><button class="tecla" id="pp">Pausa</button></div>
  <div class="pant">
   <div class="fila"><span id="fu"></span><span id="ca"></span><span id="ho"></span></div>
-  <div class="medio"><img id="tapa" hidden alt=""><div class="txt"><div id="nom"></div><div id="tit"></div></div></div>
+  <div class="medio"><div id="hueco"></div><img id="tapa" hidden alt=""><div class="txt"><div id="nom"></div><div id="tit"></div></div></div>
   <canvas id="eq" width="520" height="34"></canvas>
   <div id="barra" hidden><span id="bp"></span><input type="range" id="br" min="0" max="1" step="1" aria-label="Momento de la canción"><span id="bd"></span></div>
  </div>
- <div class="lado"><button class="tecla" data-f="radio">Radio</button><button class="tecla" data-f="yt">YouTube M.</button><button class="tecla" data-f="spotify">Spotify</button>
+ <div class="lado"><button class="tecla" data-f="radio">Radio</button><button class="tecla" data-f="yt">YouTube M.</button><button class="tecla" data-f="ytv">YouTube</button><button class="tecla" data-f="spotify">Spotify</button>
   <button class="tecla" id="cam"></button></div>
  <div class="pres" id="pres"></div>
 </div>
@@ -77,7 +79,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
  <p style="font-size:15px;color:#eeb257;margin:6px 0"><b>F9</b> en SnowRunner, <b>Ctrl + F9</b> en otros juegos o sin juego: agranda y achica la radio.</p>
 </div>
 <div class="panel" id="pyt" hidden>
- <div class="fila"><h1>Elegir música</h1><button class="tecla" id="ym">Mis músicas</button><button class="tecla" id="yc">Lo que sigue</button><button class="tecla" data-ir="">Volver</button></div>
+ <div class="fila"><h1 id="yh">Elegir música</h1><button class="tecla" id="ym">Mis músicas</button><button class="tecla" id="yc">Lo que sigue</button><button class="tecla" data-ir="">Volver</button></div>
  <div class="fila"><input id="yq" placeholder="Canción o artista"><button class="tecla" id="yb">Buscar</button></div>
  <div id="ya" style="font-size:14px;min-height:20px;color:#eeb257"></div><div class="lista" id="yl"></div>
 </div>
@@ -93,9 +95,10 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
 <script src="cabina.js"></script>
 <script>
 const $=i=>document.getElementById(i), host=o=>chrome.webview.postMessage(o);
-let C, cab, audio, suena=false, cartel='', aviso='', titulo='', yt={}, sp={}, reint;
+let C, cab, audio, suena=false, cartel='', aviso='', titulo='', yt={}, yv={}, sp={}, reint;
 const est=()=>C.estaciones[C.ultima]||C.estaciones[0];
-const esWeb=()=>C.fuente==='yt'||(C.fuente==='radio'&&!!est().web);
+const esYt=()=>C.fuente==='yt'||C.fuente==='ytv', deYt=()=>C.fuente==='ytv'?yv:yt; // YouTube Music, o YouTube con video
+const esWeb=()=>esYt()||(C.fuente==='radio'&&!!est().web);
 const guardar=()=>host({c:'guardar',cfg:C});
 // la cabina solo cuenta en los juegos calibrados; en los demás, o sin juego, el sonido va normal
 let J={nombre:'',cabina:false};const dentro=()=>J.cabina?C.dentro:null;
@@ -104,8 +107,9 @@ function callar(){ clearTimeout(reint); if(audio){audio.onerror=audio.onended=au
 function tocar(){
  suena=true; aviso=''; titulo='';
  if(C.fuente==='spotify'){callar();host({c:'webpausa'});host({c:'spotify',op:'sigue'});}
- else if(C.fuente==='yt'){callar();host({c:'web',url:'https://music.youtube.com/'});}
- else if(est().web){callar();aviso='Conectando…';host({c:'web',url:est().web});}
+ else if(C.fuente==='yt'){callar();yv={};host({c:'web',url:'https://music.youtube.com/'});}
+ else if(C.fuente==='ytv'){callar();yt={};if(!yv.titulo&&C.ultVideo)host({c:'yt',f:'ytv',op:'ytponer',q:C.ultVideo});else host({c:'web',url:'https://www.youtube.com/'});}
+ else if(est().web){callar();yt={};yv={};aviso='Conectando…';host({c:'web',url:est().web});}
  else{ host({c:'webpausa'}); callar(); aviso='Conectando…';
   if(!cab){cab=Cabina();audio=new Audio();cab.ctx.createMediaElementSource(audio).connect(cab.entrada);}
   audio.onplaying=()=>{aviso='';pintar();};
@@ -115,24 +119,25 @@ function tocar(){
  sonido(); pintar();
 }
 function pausar(){ suena=false; aviso=''; callar(); if(esWeb())host({c:'webpausa'}); if(C.fuente==='spotify')host({c:'spotify',op:'pausa'}); pintar(); }
-const sonando=()=>C.fuente==='spotify'?!!sp.suena:C.fuente==='yt'?!!yt.suena:suena;
-const alternar=()=>sonando()?pausar():C.fuente==='yt'&&yt.titulo?(suena=true,host({c:'websigue'})):tocar();
+const sonando=()=>C.fuente==='spotify'?!!sp.suena:esYt()?!!deYt().suena:suena;
+const alternar=()=>sonando()?pausar():esYt()&&deYt().titulo?(suena=true,host({c:'websigue'})):tocar();
 function saltar(d){
  if(C.fuente==='radio'){let l=[...Array(10).keys()].filter(i=>memoria(i)>=0).map(memoria);if(!l.length)l=C.estaciones.map((e,i)=>i);const p=l.indexOf(C.ultima);elegir(l[p<0?(d>0?0:l.length-1):(p+d+l.length)%l.length]);}
- else host({c:C.fuente==='yt'?'websalto':'spotify',op:d>0?'sig':'ant'});
+ else host({c:esYt()?'websalto':'spotify',op:d>0?'sig':'ant'});
 }
 function fuente(f){ if(f===C.fuente)return; if(sonando())pausar(); callar(); C.fuente=f; host({c:'fuente',f}); guardar(); if(f==='spotify'&&!sp.hay){sonido();pintar();}else tocar(); }
 function volumen(v){C.vol=Math.max(0,Math.min(1,v));sonido();if(document.body.classList.contains('mini'))avisar('Volumen '+Math.round(C.vol*100));else pintar();clearTimeout(volumen.t);volumen.t=setTimeout(guardar,600);}
-function irYt(){if(C.fuente!=='yt'){if(sonando())pausar();callar();C.fuente='yt';host({c:'fuente',f:'yt'});guardar();pintar();}}
+// deja elegida una de las dos de YouTube
+function irYt(musica){if(musica?C.fuente!=='yt':!esYt()){if(sonando())pausar();callar();C.fuente='yt';host({c:'fuente',f:'yt'});guardar();pintar();}}
 function cuenta(){const b=$('cu');delete b.dataset.s;$('cuenta').textContent=C.ytSesion?'Sesión iniciada':'Entrá con tu cuenta para escuchar tus listas';b.textContent=C.ytSesion?'Cerrar sesión':'Iniciar sesión';}
 let verHay=false;function version(t,b,hay,esp){verHay=hay;$('ver0').textContent='Versión '+(C.version||'');$('verT').textContent=t;$('verB').textContent=b;$('verB').disabled=!!esp;}
-function verMias(){$('ya').textContent='Buscando tus músicas…';$('yl').textContent='';host({c:'yt',op:'ytmias'});}
-function verCola(){$('ya').textContent='';$('yl').textContent='';if(yt.titulo)host({c:'yt',op:'ytcola'});else $('ya').textContent='Escribí una canción o un artista.';}
-function buscarYt(q){if(!q)return;$('ya').textContent='Buscando…';$('yl').textContent='';host({c:'yt',op:'ytbuscar',q});}
-function ponerYt(op,q){suena=true;callar();host({c:'yt',op,q:String(q)});}
-function listaYt(d){$('yl').textContent='';$('ya').textContent=d.error||(d.modo==='mias'?'Tus listas':d.modo==='cola'?(d.items.length?'Lo que sigue':'Todavía no hay temas en la lista. Buscá uno.'):'Tocá un tema para escucharlo.');
+function verMias(){$('ya').textContent='Buscando tus músicas…';$('yl').textContent='';host({c:'yt',f:C.fuente,op:'ytmias'});}
+function verCola(){$('ya').textContent='';$('yl').textContent='';const v=C.fuente==='ytv';$('ym').hidden=v;$('yh').textContent=v?'Elegir video':'Elegir música';if(deYt().titulo)host({c:'yt',f:C.fuente,op:'ytcola'});else $('ya').textContent='Escribí una canción o un artista.';}
+function buscarYt(q){if(!q)return;$('ya').textContent='Buscando…';$('yl').textContent='';host({c:'yt',f:C.fuente,op:'ytbuscar',q});}
+function ponerYt(op,q){suena=true;callar();if(C.fuente==='ytv'&&op==='ytponer'){C.ultVideo=String(q);guardar();}host({c:'yt',f:C.fuente,op,q:String(q)});}
+function listaYt(d){$('yl').textContent='';$('ya').textContent=d.error||(d.modo==='mias'?'Tus listas':d.modo==='cola'?(d.items.length?'Lo que sigue':'Todavía no hay temas en la lista. Buscá uno.'):C.fuente==='ytv'?'Tocá un video para verlo.':'Tocá un tema para escucharlo.');
  for(const e of d.items){const f=document.createElement('div');f.className='item';const n=document.createElement('span');n.textContent=e.titulo+(e.artista?' · '+e.artista:'');n.title=n.textContent;
-  const b=document.createElement('button');b.className='tecla'+(e.ya?' si':'');b.textContent=e.ya?'Sonando':'Escuchar';b.onclick=()=>{d.modo==='cola'?ponerYt('ytsalto',e.i):ponerYt(d.modo==='mias'?'ytabrir':'ytponer',e.id);panel('');avisar('Poniendo '+e.titulo);};f.append(n,b);$('yl').append(f);}
+  const b=document.createElement('button');b.className='tecla'+(e.ya?' si':'');b.textContent=e.ya?'Sonando':C.fuente==='ytv'?'Ver':'Escuchar';b.onclick=()=>{d.modo==='cola'&&!e.id?ponerYt('ytsalto',e.i):ponerYt(d.modo==='mias'?'ytabrir':'ytponer',e.id);panel('');avisar('Poniendo '+e.titulo);};f.append(n,b);$('yl').append(f);}
  $('yl').scrollTop=0;}
 function ajustes(){cuenta();if(!$('ver0').textContent.includes('.'))version('','Buscar actualizaciones',false);
  const op={pos:[['ai','Arriba izq.'],['ad','Arriba der.'],['bi','Abajo izq.'],['bd','Abajo der.'],['no','No mostrar']],tam:[[.8,'Chica'],[1,'Mediana'],[1.3,'Grande']]};
@@ -141,7 +146,7 @@ function ajustes(){cuenta();if(!$('ver0').textContent.includes('.'))version('','
 function mini(){const z=C.mini.tam,e=$('mini').style;e.transform='scale('+z+')';e.width=e.height=100/z+'%';e.inset='0 auto auto 0';host({c:'mini',...C.mini});guardar();}
 // lo que ve el panel del Deck Celu
 // ---- barra de tiempo de YouTube Music y Spotify ----
-let T={yt:{pos:0,dur:0},spotify:{pos:0,dur:0}},moviendo=false,quieta=0,infoE=null,infoT='';
+let T={yt:{pos:0,dur:0},ytv:{pos:0,dur:0},spotify:{pos:0,dur:0}},moviendo=false,quieta=0,infoE=null,infoT='';
 const reloj=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0');};
 function barra(){const t=T[C.fuente],hay=!!t&&t.dur>0;$('barra').hidden=!hay;$('eq').hidden=C.fuente!=='radio';$('mb').style.width=hay?t.pos/t.dur*100+'%':0;
  if(hay&&!moviendo){$('br').max=t.dur;$('br').value=t.pos;$('bp').textContent=reloj(t.pos);$('bd').textContent=reloj(t.dur);}
@@ -152,39 +157,44 @@ function camara(){if(!J.cabina){avisar(J.nombre?'La cabina todavía no está cal
 function pintar(){
  $('pv').firstChild.style.transform=`rotate(${-140+280*C.vol}deg)`; $('rv').textContent='Volumen '+Math.round(C.vol*100);
  document.querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('si',b.dataset.f===C.fuente));
- $('fu').textContent={radio:'RADIO',yt:'YOUTUBE MUSIC',spotify:'SPOTIFY'}[C.fuente];
+ $('fu').textContent={radio:'RADIO',yt:'YOUTUBE MUSIC',ytv:'YOUTUBE',spotify:'SPOTIFY'}[C.fuente];
  $('ca').textContent=!J.cabina?(J.nombre?J.nombre+' · sonido normal':'Sonido: normal'):C.dentro?'Sonido: en cabina':'Sonido: desde afuera'; $('cam').textContent=!J.cabina?'Normal':C.dentro?'En cabina':'Afuera'; $('cam').classList.toggle('si',J.cabina&&C.dentro);
  $('pp').textContent=sonando()?'Pausa':'Play';
  let n,t,img='';
  if(C.fuente==='radio'){n=est().nombre;t=aviso||(suena?titulo||'En vivo':'En pausa');}
- else{const x=C.fuente==='yt'?yt:sp;img=x.tapa||'';
-  n=x.titulo||(C.fuente==='yt'?'Elegí tu música':sp.hay?'Spotify listo':'Spotify cerrado');
-  t=x.titulo?x.artista:(C.fuente==='yt'?'Tocá «Elegir música» para buscar un tema':'Tocá el botón de abajo para abrirlo');}
+ else{const x=esYt()?deYt():sp;img=C.fuente==='ytv'?'':x.tapa||'';
+  n=x.titulo||(C.fuente==='ytv'?'Elegí un videoclip':C.fuente==='yt'?'Elegí tu música':sp.hay?'Spotify listo':'Spotify cerrado');
+  t=x.titulo?x.artista:(C.fuente==='ytv'?'Tocá «Elegir video» para buscarlo':C.fuente==='yt'?'Tocá «Elegir música» para buscar un tema':'Tocá el botón de abajo para abrirlo');}
  if(C.fuente==='radio'){const m=C.memorias.indexOf(clave(est()));if(m>=0)$('fu').textContent='RADIO  '+(m+1);}
  $('nom').textContent=n;$('tit').textContent=cartel||t; if(img&&$('tapa').src!==img)$('tapa').src=img; $('tapa').hidden=!img;
  const p=$('pres');p.textContent='';
  const bot=(tx,fn,cl)=>{const b=document.createElement('button');b.className='tecla '+(cl||'');b.textContent=tx;b.title=tx;b.onclick=fn;p.append(b);return b;};
- if(C.fuente!=='radio'){const y=C.fuente==='yt';bot('⏮ Anterior',()=>saltar(-1),'g3');if(y)bot('Elegir música',()=>panel('pyt'),'g4 si');else bot('Abrir Spotify',()=>host({c:'spotify',op:'abrir'}),'g4');bot('Siguiente ⏭',()=>saltar(1),'g3');
-  if(y)bot('Ventana completa',()=>host({c:'webver'}),'g4');}
+ if(C.fuente!=='radio'){const y=esYt(),v=C.fuente==='ytv';bot('⏮ Anterior',()=>saltar(-1),'g3');if(y)bot(v?'Elegir video':'Elegir música',()=>panel('pyt'),'g4 si');else bot('Abrir Spotify',()=>host({c:'spotify',op:'abrir'}),'g4');bot('Siguiente ⏭',()=>saltar(1),'g3');
+  if(v)bot('⛶ Pantalla completa',()=>yv.titulo?host({c:'maximizar'}):avisar('Primero elegí un video'),'g3');else if(y)bot('Ventana completa',()=>host({c:'webver'}),'g3');}
  else{
   for(let i=0;i<10;i++){const k=memoria(i);const b=bot(String(i+1),null,'num'+(k<0?' vacia':k===C.ultima?' si':''));
    b.title=k<0?'Vacío. Mantené apretado para guardar la radio que suena':C.estaciones[k].nombre+'. Mantené apretado para cambiarla';
    let t,hecho;const fin=()=>{clearTimeout(t);b.classList.remove('graba');};
    b.onpointerdown=e=>{if(e.button)return;hecho=false;b.classList.add('graba');t=setTimeout(()=>{hecho=true;grabar(i);},900);};
    b.onpointerup=b.onpointerleave=fin;b.onclick=()=>{if(!hecho)irMemoria(i);};}
-  bot('Tus radios',()=>panel('plista'),'g3');bot('+ Agregar radio',()=>panel('pagrega'),'g3');}
- const g=C.fuente==='radio'?'g2':C.fuente==='yt'?'g3':'g5';bot('Ajustes',()=>panel('pajustes'),g);bot('Achicar',()=>host({c:'ocultar'}),g);
+  bot('Tus radios',()=>panel('plista'),'g2');bot('+ Agregar radio',()=>panel('pagrega'),'g3');}
+ const g=C.fuente==='radio'?'g2':esYt()?'g3':'g5';bot('Ajustes',()=>panel('pajustes'),g);bot('Achicar',()=>host({c:'ocultar'}),C.fuente==='spotify'?'g4':g);
+ const seguro=Date.now()<apaga;bot(seguro?'¿Seguro?':'Apagar',()=>{if(Date.now()<apaga)return host({c:'apagar'});apaga=Date.now()+3000;pintar();setTimeout(pintar,3050);},'g1 apaga').title='Apagar la radio (cierra el programa)';
  const m=C.fuente==='radio'?C.memorias.indexOf(clave(est())):-1;$('mn').textContent=sonando()?(m>=0?m+1:'♪'):'❚❚';$('m1').textContent=n;$('m2').textContent=cartel||t;
- informar({fuente:C.fuente,nombre:n,titulo:cartel||t,num:m+1,suena:sonando(),vol:Math.round(C.vol*100),dentro:dentro(),juego:J.nombre,nums:C.memorias.map((x,i)=>memoria(i)>=0)},img);
- barra();
+ informar({fuente:C.fuente,nombre:n,titulo:cartel||t,num:m+1,suena:sonando(),vol:Math.round(C.vol*100),dentro:dentro(),juego:J.nombre,nums:C.memorias.map((x,i)=>memoria(i)>=0)},C.fuente==='ytv'?yv.tapa||'':img);
+ barra();video();
 }
+// le dice al programa dónde va el video
+let apaga=0,videoAntes='';function video(){const hay=C.fuente==='ytv'&&!!yv.titulo;document.body.classList.toggle('video',hay);
+ const o={c:'video',hay,tapado:[...document.querySelectorAll('.panel')].some(p=>!p.hidden)},r=$('hueco').getBoundingClientRect(),z=devicePixelRatio;if(r.width)Object.assign(o,{x:r.x*z,y:r.y*z,w:r.width*z,h:r.height*z});
+ const j=JSON.stringify(o);if(j!==videoAntes){videoAntes=j;host(o);}}
 const clave=e=>e.url||e.web;
 const memoria=i=>C.memorias[i]?C.estaciones.findIndex(e=>clave(e)===C.memorias[i]):-1;
 function avisar(x){cartel=x;pintar();clearTimeout(avisar.t);avisar.t=setTimeout(()=>{cartel='';pintar();},2600);}
 function elegir(k){if(C.fuente!=='radio'){if(sonando())pausar();C.fuente='radio';host({c:'fuente',f:'radio'});}C.ultima=k;guardar();tocar();}
 function irMemoria(i){const k=memoria(i);if(k<0)avisar('El '+(i+1)+' está vacío. Mantenelo apretado para guardar esta radio');else elegir(k);}
 function grabar(i){C.memorias[i]=clave(est());guardar();avisar('Guardada en el '+(i+1));}
-function panel(p){for(const x of['plista','pagrega','pajustes','pyt'])$(x).hidden=x!==p;if(p)host({c:'foco'});if(p==='plista')listar();if(p==='pajustes')ajustes();if(p==='pyt'){verCola();$('yq').focus();$('yq').select();}if(p==='pagrega'){$('am').textContent='';$('q').focus();$('q').select();}}
+function panel(p){for(const x of['plista','pagrega','pajustes','pyt'])$(x).hidden=x!==p;if(p)host({c:'foco'});if(p==='plista')listar();if(p==='pajustes')ajustes();if(p==='pyt'){verCola();$('yq').focus();$('yq').select();}video();if(p==='pagrega'){$('am').textContent='';$('q').focus();$('q').select();}}
 function quitar(k){const e=C.estaciones[k],era=k===C.ultima;if(era&&C.fuente==='radio')pausar();
  C.memorias=C.memorias.map(m=>m===clave(e)?null:m);C.estaciones.splice(k,1);if(C.ultima>k||C.ultima>=C.estaciones.length)C.ultima=Math.max(0,C.ultima-1);guardar();pintar();listar();}
 function listar(){const l=$('li'),y=l.scrollTop;l.textContent='';
@@ -217,7 +227,7 @@ async function buscar(){
  }catch(e){$('am').textContent='No se pudo buscar. Revisá tu internet.';}
 }
 $('ym').onclick=verMias;$('verB').onclick=()=>{if(verHay){version('Instalando… la radio se abre sola al terminar.','Instalando',false,1);host({c:'instalarver'});}else{version('Buscando…','Buscando',false,1);host({c:'buscarver'});}};
-$('cu').onclick=()=>{const b=$('cu');if(!C.ytSesion){irYt();panel('');host({c:'ytentrar'});return;}if(!b.dataset.s){b.dataset.s=1;b.textContent='¿Seguro?';setTimeout(cuenta,2500);return;}irYt();host({c:'ytsalir'});C.ytSesion=false;guardar();cuenta();avisar('Sesión cerrada');};
+$('cu').onclick=()=>{const b=$('cu');if(!C.ytSesion){irYt(1);panel('');host({c:'ytentrar'});return;}if(!b.dataset.s){b.dataset.s=1;b.textContent='¿Seguro?';setTimeout(cuenta,2500);return;}irYt(1);host({c:'ytsalir'});C.ytSesion=false;guardar();cuenta();avisar('Sesión cerrada');};
 $('yb').onclick=()=>buscarYt($('yq').value.trim());$('yc').onclick=verCola;$('yq').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')buscarYt($('yq').value.trim());if(e.key==='Escape')panel('');};
 $('br').oninput=()=>{moviendo=true;$('bp').textContent=reloj($('br').value);};$('br').onchange=()=>{moviendo=false;irA(+$('br').value);$('br').blur();};
 $('op').oninput=()=>{C.mini.op=100-$('op').value;ajustes();mini();};$('ver').onclick=()=>host({c:'ocultar'});
@@ -228,15 +238,15 @@ $('pv').onwheel=e=>volumen(C.vol-Math.sign(e.deltaY)*.04);
 $('pv').onpointerdown=e=>{$('pv').setPointerCapture(e.pointerId);let y=e.clientY;$('pv').onpointermove=m=>{volumen(C.vol+(y-m.clientY)/180);y=m.clientY;};$('pv').onpointerup=()=>$('pv').onpointermove=null;};
 // arrastrar la radio desde el marco
 document.querySelector('.radio').onmousedown=e=>{if(e.button===0&&(e.target.classList.contains('radio')||e.target.classList.contains('lado')))host({c:'mover'});};
-const orden=['radio','yt','spotify'];
-function accion(k){({sig:()=>saltar(1),ant:()=>saltar(-1),pausa:alternar,mas:()=>volumen(C.vol+.05),menos:()=>volumen(C.vol-.05),camara,fuente:()=>fuente(orden[(orden.indexOf(C.fuente)+1)%3])})[k]?.();}
+const orden=['radio','yt','ytv','spotify'];
+function accion(k){({sig:()=>saltar(1),ant:()=>saltar(-1),pausa:alternar,mas:()=>volumen(C.vol+.05),menos:()=>volumen(C.vol-.05),camara,fuente:()=>fuente(orden[(orden.indexOf(C.fuente)+1)%orden.length])})[k]?.();}
 document.onkeydown=e=>{if(!$('plista').hidden||!$('pagrega').hidden||!$('pajustes').hidden||!$('pyt').hidden){if(e.key==='Escape')panel('');return;}
  if(/^[0-9]$/.test(e.key)&&!e.repeat&&C.fuente==='radio'){irMemoria((+e.key+9)%10);return;}
  const k={ArrowRight:'sig',ArrowLeft:'ant',ArrowUp:'mas',ArrowDown:'menos',Tab:'fuente'}[e.key];
  if(k){e.preventDefault();accion(k);}else if(e.key==='Escape')host({c:'ocultar'});else if((e.key==='Enter'||e.key===' ')&&document.activeElement===document.body){e.preventDefault();alternar();}};
 chrome.webview.addEventListener('message',({data:d})=>{
  if(d.t==='tecla')accion(d.k);
- if(d.t==='orden'){if(d.op==='fuente'&&d.v)fuente(d.v);else if(d.op==='memoria'){if(C.fuente==='radio'||memoria(d.v-1)>=0)irMemoria(d.v-1);}else if(d.op==='grabar'){if(C.fuente==='radio')grabar(d.v-1);}else if(d.op==='vol')volumen(d.v/100);else if(d.op==='pos')irA(+d.v);else if(/^yt(buscar|cola|mias|poner|abrir|salto)$/.test(d.op)){irYt();if(/^yt(poner|abrir|salto)$/.test(d.op))ponerYt(d.op,d.v);else host({c:'yt',op:d.op,q:d.v});}else if(d.op==='elegir')host(C.fuente==='yt'?{c:'webver'}:{c:'spotify',op:'abrir'});else if(d.op==='emisora'){const k=C.estaciones.findIndex(e=>e.nombre===d.v);if(k>=0)elegir(k);}else accion(d.op);}
+ if(d.t==='orden'){if(d.op==='fuente'&&d.v)fuente(d.v);else if(d.op==='memoria'){if(C.fuente==='radio'||memoria(d.v-1)>=0)irMemoria(d.v-1);}else if(d.op==='grabar'){if(C.fuente==='radio')grabar(d.v-1);}else if(d.op==='vol')volumen(d.v/100);else if(d.op==='pos')irA(+d.v);else if(/^yt(buscar|cola|mias|poner|abrir|salto)$/.test(d.op)){irYt();if(/^yt(poner|abrir|salto)$/.test(d.op))ponerYt(d.op,d.v);else host({c:'yt',f:C.fuente,op:d.op,q:d.v});}else if(/^(elegir|max|apagar)$/.test(d.op))host(d.op==='apagar'?{c:'apagar'}:d.op==='max'?{c:'maximizar'}:C.fuente==='yt'?{c:'webver'}:{c:'spotify',op:'abrir'});else if(d.op==='emisora'){const k=C.estaciones.findIndex(e=>e.nombre===d.v);if(k>=0)elegir(k);}else accion(d.op);}
  if(d.t==='vista'){document.body.classList.toggle('mini',d.mini);if(d.mini)panel('');pintar();}
  if(d.t==='juego'){J={nombre:d.nombre,cabina:d.cabina};sonido();pintar();}
  if(d.t==='dentro'){C.dentro=d.v;sonido();pintar();guardar();}
@@ -244,7 +254,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.t==='version'){if(d.error)version(d.error,'Probar de nuevo',false);else if(d.hay)version('Hay una nueva, la '+d.version+(d.notas?': '+d.notas:''),'Instalar',true);else version('Ya tenés la última.','Buscar actualizaciones',false);}
  if(d.t==='ytsesion'){if(d.si&&!C.ytSesion)avisar('Sesión iniciada');if(!!C.ytSesion!==d.si){C.ytSesion=d.si;guardar();}cuenta();}
  if(d.t==='titulo'&&+d.n===C.ultima){titulo=d.x;pintar();}
- if(d.t==='web'){if(d.yt)yt=d;else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
+ if(d.t==='web'){if(d.f==='yt')yt=d;else if(d.f==='ytv')yv=d;else if(C.fuente==='radio'&&est().web&&d.suena)aviso='';pintar();}
  if(d.t==='weblista')sonido();
  if(d.t==='tiempo'){if(Date.now()<quieta&&Math.abs(d.pos-T[d.f].pos)>2&&d.dur===T[d.f].dur)return;T[d.f]={pos:d.pos,dur:d.dur};if(C.fuente===d.f)barra();}
  if(d.t==='spotify'){sp=d;if(C.fuente==='spotify')pintar();}

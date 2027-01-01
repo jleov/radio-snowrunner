@@ -1,8 +1,8 @@
-// Se inyecta en la página de Vibras y en YouTube Music: pasa su audio por el efecto de cabina.
+// Se inyecta en la página de Vibras, en YouTube Music y en YouTube: pasa su audio por el efecto de cabina.
 (() => {
   if (window.top !== window || !window.chrome || !chrome.webview) return;
   if (/(^|\.)google\.[a-z.]+$/.test(location.hostname)) return; // en la página para iniciar sesión no se toca nada
-  const yt = location.hostname === 'music.youtube.com';
+  const yt = location.hostname === 'music.youtube.com', yv = location.hostname === 'www.youtube.com', sitio = yt ? 'yt' : yv ? 'ytv' : '';
   let cab, est = { vol: .5, dentro: true, fuera: .3 }, ultimo = '', quiere = true;
   const vistos = new Set(), enlazados = new WeakSet();
   const aplicar = () => {
@@ -21,13 +21,52 @@
   document.addEventListener('playing', e => { if (e.target instanceof HTMLMediaElement) enlazar(e.target); }, true);
   const actual = () => [...vistos].find(m => !m.paused) || [...vistos].pop() || document.querySelector('video,audio');
   // ---- YouTube Music: buscar y elegir sin abrir su ventana ----
-  const lista = (modo, items, error) => chrome.webview.postMessage({ c: 'ytlista', modo, items, error: error || '' });
+  let pedido = ''; // si mientras tanto pidieron otra cosa, la respuesta vieja no se manda
+  const lista = (modo, items, error) => pedido === modo && chrome.webview.postMessage({ c: 'ytlista', modo, items, error: error || '' });
   const cola = () => {
     const q = [...document.querySelectorAll('ytmusic-player-queue-item')], x = (e, s) => ((e.querySelector(s) || {}).textContent || '').trim();
     const a = Math.max(0, q.findIndex(e => e.hasAttribute('selected')));
     lista('cola', q.map((e, i) => ({ i, titulo: x(e, '.song-title'), artista: x(e, '.byline'), ya: i === a })).slice(a, a + 40));
   };
+  // ---- YouTube con video: solo se muestra el reproductor, con sus propios controles ----
+  const pedir = async (que, mas) => (await fetch('/youtubei/v1/' + que + '?prettyPrint=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: ytcfg.get('INNERTUBE_CONTEXT'), ...mas }) })).json();
+  const juntar = (o, clave, l = []) => { if (o && typeof o === 'object') { if (o[clave]) l.push(o[clave]); else for (const k in o) juntar(o[k], clave, l); } return l; };
+  const buscarVideo = async q => {
+    try {
+      const l = juntar((await pedir('search', { query: q, params: 'EgIQAQ==' })).contents, 'videoRenderer').filter(v => v.videoId);
+      lista('busca', l.slice(0, 30).map(v => ({ id: v.videoId, titulo: ((v.title || {}).runs || []).map(r => r.text).join(''), artista: [((v.ownerText || {}).runs || []).map(r => r.text).join(''), (v.lengthText || {}).simpleText].filter(Boolean).join(' • ') })), l.length ? '' : 'No encontré nada con ese nombre.');
+    } catch (e) { lista('busca', [], 'No se pudo buscar. Probá de nuevo.'); }
+  };
+  const colaVideo = async () => {
+    const id = new URLSearchParams(location.search).get('v'); if (!id) return lista('cola', []);
+    try {
+      const l = juntar((await pedir('next', { videoId: id })).contents, 'lockupViewModel').filter(v => v.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO');
+      lista('cola', l.slice(0, 30).map(v => { const m = (v.metadata || {}).lockupMetadataViewModel || {}, p = juntar(m.metadata, 'metadataParts')[0] || []; return { id: v.contentId, titulo: (m.title || {}).content || '', artista: p[0] && p[0].text ? p[0].text.content : '' }; }));
+    } catch (e) { lista('cola', [], 'No se pudo cargar. Probá de nuevo.'); }
+  };
+  if (yv) {
+    const estilo = document.createElement('style');
+    estilo.textContent = `html.rsr,html.rsr body{overflow:hidden!important;background:#000!important}
+html.rsr #masthead-container,html.rsr #secondary,html.rsr #below,html.rsr ytd-mini-guide-renderer,html.rsr #guide,html.rsr #chat,html.rsr #fixed-side-menu,html.rsr yt-side-rail-view-model,html.rsr .ytp-fullscreen-button,html.rsr .ytp-size-button,html.rsr .ytp-miniplayer-button{display:none!important}
+html.rsr #movie_player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2000!important;border-radius:0!important}
+html.rsr #movie_player video{width:100vw!important;height:100vh!important;left:0!important;top:0!important;object-fit:contain!important}
+#rsrX{display:none;position:absolute;right:18px;top:18px;z-index:99;padding:12px 18px;border:0;border-radius:10px;background:#1b1003e0;color:#ffc062;font:700 16px "Segoe UI",sans-serif;cursor:pointer}
+html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opacity:0}`;
+    const avisa = op => chrome.webview.postMessage({ c: 'video', op });
+    const poner = () => {
+      if (!document.documentElement) return;
+      if (!estilo.isConnected && document.head) document.head.append(estilo);
+      const si = location.pathname === '/watch', h = document.documentElement.classList;
+      if (h.contains('rsr') !== si) { h.toggle('rsr', si); dispatchEvent(new Event('resize')); }
+      const p = document.querySelector('#movie_player');
+      if (p && !p.querySelector('#rsrX')) { const b = document.createElement('button'); b.id = 'rsrX'; b.textContent = 'Volver a la radio'; b.onclick = e => { e.stopPropagation(); avisa('salir'); }; p.append(b); }
+    };
+    setInterval(poner, 300);
+    addEventListener('keydown', e => { const op = e.key === 'Escape' ? 'salir' : e.key === 'f' && !e.ctrlKey ? 'max' : ''; if (op) { e.preventDefault(); e.stopImmediatePropagation(); avisa(op); } }, true);
+    addEventListener('dblclick', e => { if (e.target.closest && e.target.closest('#movie_player')) { e.preventDefault(); e.stopImmediatePropagation(); avisa('max'); } }, true);
+  }
   const buscar = async q => {
+    if (yv) return buscarVideo(q);
     try {
       // el filtro pide solo canciones; si no hay ninguna, se busca en todo
       for (const params of ['EgWKAQIIAWoKEAkQBRAKEAMQBA==', undefined]) {
@@ -69,23 +108,28 @@
   };
   const poner = id => {
     if (!/^[\w-]{11}$/.test(id)) return;
-    quiere = true; const app = document.querySelector('ytmusic-app');
+    quiere = true; if (yv) { location.href = '/watch?v=' + id; return; }
+    const app = document.querySelector('ytmusic-app');
     if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: { watchEndpoint: { videoId: id } } } }));
     setTimeout(() => { if (!location.search.includes(id)) location.href = '/watch?v=' + id; }, app ? 2500 : 0);
   };
   chrome.webview.addEventListener('message', e => {
     const d = e.data, m = actual();
     if (d.t === 'sonido') { est = d; aplicar(); }
-    if (yt && d.t === 'ytbuscar') buscar(d.q);
-    if (yt && d.t === 'ytcola') cola();
-    if (yt && d.t === 'pos') irA(+d.v);
+    if (/^yt(buscar|cola|mias)$/.test(d.t)) pedido = { ytbuscar: 'busca', ytcola: 'cola', ytmias: 'mias' }[d.t];
+    if (sitio && d.t === 'ytbuscar') buscar(d.q);
+    if (sitio && d.t === 'ytcola') yv ? colaVideo() : cola();
+    if (yv && d.t === 'max') document.documentElement.classList.toggle('rsrmax', d.v);
+    if (sitio && d.t === 'pos') irA(+d.v);
     if (yt && d.t === 'ytmias') mias();
     if (yt && d.t === 'ytabrir') abrirLista(d.q);
-    if (yt && d.t === 'ytponer') poner(d.q);
+    if (sitio && d.t === 'ytponer') poner(d.q);
     if (yt && d.t === 'ytsalto') { const q = document.querySelectorAll('ytmusic-player-queue-item')[+d.q], b = q && q.querySelector('ytmusic-play-button-renderer'); if (b) b.click(); }
     if (d.t === 'pausa') { quiere = false; for (const x of vistos) x.pause(); }
     if (d.t === 'sigue') { quiere = true; if (m) m.play().catch(() => {}); }
-    if (d.t === 'sig' || d.t === 'ant') {
+    if (yv && d.t === 'sig') { const b = document.querySelector('.ytp-next-button'); if (b) b.click(); }
+    else if (yv && d.t === 'ant') { const p = rep(); if (p && p.getCurrentTime && p.getCurrentTime() > 5) irA(0); else if (history.length > 2) history.back(); }
+    else if (d.t === 'sig' || d.t === 'ant') {
       const b = document.querySelector('ytmusic-player-bar ' + (d.t === 'sig' ? '.next-button' : '.previous-button'));
       if (b) b.click();
     }
@@ -98,7 +142,7 @@
     const p = rep(), m = actual(); let pos = 0, dur = 0;
     try { if (p && p.getDuration) { pos = p.getCurrentTime(); dur = p.getDuration(); } else if (m) { pos = m.currentTime; dur = m.duration; } } catch (e) {}
     if (anuncio() || !isFinite(dur) || !(dur > 0)) pos = dur = 0;
-    const t = { c: 'tiempo', pos: Math.floor(pos), dur: Math.floor(dur) }, j = JSON.stringify(t);
+    const t = { c: 'tiempo', f: sitio, pos: Math.floor(pos), dur: Math.floor(dur) }, j = JSON.stringify(t);
     if (j !== tiempo) { tiempo = j; chrome.webview.postMessage(t); }
   };
   const irA = s => {
@@ -108,16 +152,16 @@
   };
   let sesion = null;
   setInterval(() => {
-    if (yt && window.ytcfg && ytcfg.get('INNERTUBE_CONTEXT') && conSesion() !== sesion) { sesion = conSesion(); chrome.webview.postMessage({ c: 'ytsesion', si: sesion }); }
-    if (yt) verTiempo();
+    if (sitio && window.ytcfg && ytcfg.get('INNERTUBE_CONTEXT') && conSesion() !== sesion) { sesion = conSesion(); chrome.webview.postMessage({ c: 'ytsesion', si: sesion }); }
+    if (sitio) verTiempo();
     const m = actual(), md = navigator.mediaSession.metadata;
-    const s = { suena: !!(m && !m.paused && !m.ended && (yt || (m.currentTime > 0 && m.readyState > 2))), titulo: yt && md ? md.title : '', artista: yt && md ? md.artist : '',
-      tapa: yt && md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '' };
+    const s = { suena: !!(m && !m.paused && !m.ended && (sitio || (m.currentTime > 0 && m.readyState > 2))), titulo: sitio && md && (yt || location.pathname === '/watch') ? md.title : '', artista: sitio && md ? md.artist : '',
+      tapa: sitio && md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : '' };
     const j = JSON.stringify(s);
-    if (j !== ultimo) { ultimo = j; chrome.webview.postMessage({ c: 'web', yt, ...s }); }
+    if (j !== ultimo) { ultimo = j; chrome.webview.postMessage({ c: 'web', f: sitio, ...s }); }
   }, 700);
   chrome.webview.postMessage({ c: 'weblista' });
-  if (!yt) { // la radio en vivo arranca sola
+  if (!sitio) { // la radio en vivo arranca sola
     let n = 0;
     const t = setInterval(() => {
       const m = actual();
