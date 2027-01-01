@@ -12,7 +12,9 @@ using System.Web.Script.Serialization;
 
 static class Actualizador {
   static string Origen { get { var p = Programa.Prueba ? Environment.GetEnvironmentVariable("RADIO_ORIGEN") : null; return p ?? "https://raw.githubusercontent.com/jleov/radio-snowrunner/"; } }
-  static byte[] Bajar(string ruta) { using (var w = new WebClient()) { w.Headers["User-Agent"] = "RadioSnowRunner"; return w.DownloadData(Origen + ruta); } }
+  public static byte[] Bajar(string ruta) { return BajarDe(Origen + ruta); }
+  public static byte[] BajarDe(string url) { using (var w = new WebClient()) { w.Headers["User-Agent"] = "RadioSnowRunner"; return w.DownloadData(url); } }
+  public static void Comprobar(byte[] b, string sha256) { using (var h = SHA256.Create()) if (!BitConverter.ToString(h.ComputeHash(b)).Replace("-", "").Equals(sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("la descarga llegó dañada"); }
 
   public class Nueva { public string version = "", sha256 = "", notas = ""; public bool Hay { get { return new Version(version) > new Version(Programa.Version); } } }
   public static Nueva Buscar() {
@@ -27,7 +29,7 @@ static class Actualizador {
 
   public static void Instalar(Nueva n) {
     var zip = Bajar("v" + n.version + "/descarga/RadioSnowRunner.zip");
-    using (var h = SHA256.Create()) if (!BitConverter.ToString(h.ComputeHash(zip)).Replace("-", "").Equals(n.sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("la descarga llegó dañada");
+    Comprobar(zip, n.sha256);
     var raiz = Path.GetFullPath(Programa.Base); var nuevos = new List<string>(); var puestos = new List<string[]>();
     try {
       // primero se escribe todo al lado, y recién cuando está completo se cambia

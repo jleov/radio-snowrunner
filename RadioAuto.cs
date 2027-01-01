@@ -25,7 +25,7 @@ using Windows.Media.Control;
 [assembly: System.Reflection.AssemblyVersion(Programa.Version)]
 
 static class Programa {
-  public const string Version = "1.5.1"; // la cambia publicar.ps1
+  public const string Version = "1.6.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -282,6 +282,7 @@ class Radio : Form {
   }
   async Task Iniciar() {
     var o = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion" + (Programa.Prueba ? " --remote-debugging-port=9333" : ""));
+    o.AreBrowserExtensionsEnabled = true; // para el bloqueador de anuncios, si se prende
     env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Programa.Datos, "navegador"), o);
     await ui.EnsureCoreWebView2Async(env);
     ui.CoreWebView2.IsMuted = Programa.Prueba;
@@ -327,6 +328,7 @@ class Radio : Form {
           if (webUrl == lugarYt && webLista) AWeb(pedido); else { pendiente = pedido; await AbrirWeb(lugarYt); }
           break;
         case "ytentrar": case "ytsalir": await Cuenta(x("c") == "ytentrar", x("f") == "ytv" ? "https://www.youtube.com/" : YT); break;
+        case "anuncios": await PonerAnuncios(d.ContainsKey("si") ? (bool?)d["si"] : null); break;
         case "buscarver": case "instalarver": {
           bool poner = x("c") == "instalarver"; var nv = nueva;
           var tarea = Task.Run(() => {
@@ -369,6 +371,19 @@ class Radio : Form {
     web.Text = "Iniciá sesión con tu cuenta de Google. Al terminar se cierra sola"; if (!Programa.Prueba || Programa.Visible) web.Mostrar();
   }
   void FinCuenta() { entrando = false; web.Text = VentanaWeb.Titulo; web.Esconder(); }
+  // sin «si» solo cuenta cómo está; cada tanto, si está prendido, busca la versión nueva del bloqueador
+  bool anunciosAnda;
+  async Task PonerAnuncios(bool? si) {
+    if (anunciosAnda) return; anunciosAnda = true; string error = null; var p = ui.CoreWebView2.Profile;
+    try {
+      bool antes = await Anuncios.Prendido(p);
+      if (si != null || antes) await Anuncios.Poner(p, si ?? true);
+      if (si != null && si != antes) { await Task.Delay(2000); if (web != null && webUrl.Contains("youtube.com") && !entrando && web.V.CoreWebView2 != null) web.V.CoreWebView2.Reload(); }
+    } catch (Exception e) { Programa.Log("bloqueador: " + e); error = e is System.Net.WebException ? "No se pudo descargar. Revisá internet y probá de nuevo." : "No se pudo poner el bloqueador."; }
+    finally { anunciosAnda = false; }
+    bool ahora = false; try { ahora = await Anuncios.Prendido(p); } catch { }
+    Ui(new { t = "anuncios", si = ahora, error = si == null ? null : error });
+  }
   volatile Actualizador.Nueva nueva;
   void Reabrir() { Process.Start(Application.ExecutablePath, "--intento=1" + (Programa.Prueba ? " --prueba" : "")); Close(); }
   // ---- el video de YouTube: en el hueco de la radio grande, debajo de la chica o en toda la pantalla ----

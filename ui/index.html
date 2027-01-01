@@ -52,6 +52,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
 #mini div{min-width:0;flex:1}#mini p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #m1{font-size:17px;font-weight:700;line-height:1.25}#m2{font-size:13px;line-height:1.3;color:#eeb257}
 .ajuste{display:flex;align-items:center;gap:8px;min-height:50px}.ajuste label{width:150px;font-size:16px}.ajuste .tecla.si{color:#ffbf5e}
+#pajustes{gap:3px;padding-top:10px;padding-bottom:8px}#pajustes .ajuste{min-height:44px}#pajustes .tecla{min-height:38px}#pajustes p{margin:2px 0!important}
 .ajuste input[type=range]{padding:0;accent-color:#ffb547;background:none;border:0}
 #am{font-size:14px;min-height:20px;color:#eeb257}
 [hidden]{display:none!important}
@@ -75,6 +76,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #ffb547;outline-offse
  <div class="ajuste"><label>Dónde se ve</label><span data-a="pos"></span></div>
  <div class="ajuste"><label>Tamaño</label><span data-a="tam"></span></div>
  <div class="ajuste"><label for="op">Transparencia</label><input type="range" id="op" min="0" max="80" step="5"><span id="opv" style="width:48px"></span></div>
+ <div class="ajuste"><label>Bloquear anuncios</label><span id="anT" style="flex:1;font-size:15px"></span><button class="tecla" id="anB"></button></div>
  <div class="ajuste"><label id="ver0">Versión</label><span id="verT" style="flex:1;max-height:44px;overflow:auto;font-size:15px"></span><button class="tecla" id="verB">Buscar actualizaciones</button></div>
  <p style="font-size:15px;color:#eeb257;margin:6px 0"><b>F9</b> en SnowRunner, <b>Ctrl + F9</b> en otros juegos o sin juego: agranda y achica la radio.</p>
 </div>
@@ -131,6 +133,7 @@ function volumen(v){C.vol=Math.max(0,Math.min(1,v));sonido();if(document.body.cl
 // deja elegida una de las dos de YouTube
 function irYt(musica){if(musica?C.fuente!=='yt':!esYt()){if(sonando())pausar();callar();C.fuente='yt';host({c:'fuente',f:'yt'});guardar();pintar();}}
 function cuenta(){const b=$('cu');delete b.dataset.s;$('cuenta').textContent=C.ytSesion?'Sesión iniciada en YouTube y YouTube Music':'Entrá una vez y vale para YouTube y YouTube Music';b.textContent=C.ytSesion?'Cerrar sesión':'Iniciar sesión';}
+let sinAn=false;function anuncios(t,esp){$('anT').textContent=t||(sinAn?'Activado en YouTube y YouTube Music':'Desactivado. Si tenés Premium no hace falta. YouTube puede quejarse.');$('anB').textContent=esp?'Esperá':sinAn?'Desactivar':'Activar';$('anB').disabled=!!esp;}
 let verHay=false;function version(t,b,hay,esp){verHay=hay;$('ver0').textContent='Versión '+(C.version||'');$('verT').textContent=t;$('verB').textContent=b;$('verB').disabled=!!esp;}
 function entrar(){irYt();panel('');host({c:'ytentrar',f:C.fuente});}
 function verMias(){const v=C.fuente==='ytv';$('yl').textContent='';
@@ -231,6 +234,7 @@ async function buscar(){
  }catch(e){$('am').textContent='No se pudo buscar. Revisá tu internet.';}
 }
 $('ym').onclick=verMias;$('verB').onclick=()=>{if(verHay){version('Instalando… la radio se abre sola al terminar.','Instalando',false,1);host({c:'instalarver'});}else{version('Buscando…','Buscando',false,1);host({c:'buscarver'});}};
+$('anB').onclick=()=>{anuncios(sinAn?'Desactivando…':'Preparando el bloqueador… la primera vez descarga 9 MB.',1);host({c:'anuncios',si:!sinAn});};
 $('cu').onclick=()=>{const b=$('cu');if(!C.ytSesion){entrar();return;}if(!b.dataset.s){b.dataset.s=1;b.textContent='¿Seguro?';setTimeout(cuenta,2500);return;}irYt();yt={};yv={};pintar();host({c:'ytsalir',f:C.fuente});C.ytSesion=false;guardar();cuenta();avisar('Sesión cerrada');};
 $('yb').onclick=()=>buscarYt($('yq').value.trim());$('yc').onclick=verCola;$('yq').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')buscarYt($('yq').value.trim());if(e.key==='Escape')panel('');};
 $('br').oninput=()=>{moviendo=true;$('bp').textContent=reloj($('br').value);};$('br').onchange=()=>{moviendo=false;irA(+$('br').value);$('br').blur();};
@@ -255,6 +259,7 @@ chrome.webview.addEventListener('message',({data:d})=>{
  if(d.t==='juego'){J={nombre:d.nombre,cabina:d.cabina};sonido();pintar();}
  if(d.t==='dentro'){C.dentro=d.v;sonido();pintar();guardar();}
  if(d.t==='ytlista')listaYt(d);
+ if(d.t==='anuncios'){sinAn=d.si;anuncios(d.error||'');}
  if(d.t==='ytaviso')avisar(d.x);
  if(d.t==='version'){if(d.error)version(d.error,'Probar de nuevo',false);else if(d.hay)version('Hay una nueva, la '+d.version+(d.notas?': '+d.notas:''),'Instalar',true);else version('Ya tenés la última.','Buscar actualizaciones',false);}
  if(d.t==='ytsesion'){if(d.si&&!C.ytSesion)avisar('Sesión iniciada');if(!!C.ytSesion!==d.si){C.ytSesion=d.si;guardar();}cuenta();}
@@ -269,5 +274,5 @@ const g=$('eq').getContext('2d'),dat=new Uint8Array(128);
 setInterval(()=>{ $('ho').textContent=new Date().toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'});},1000);
 setInterval(()=>{g.clearRect(0,0,520,34);if(document.hidden||!cab||!suena||C.fuente!=='radio'||est().web)return;
  cab.medidor.getByteFrequencyData(dat);g.fillStyle='#ffb547';for(let i=0;i<40;i++){const h=Math.max(2,dat[Math.floor(1+i*i/22)]/255*34);g.fillRect(i*13,34-h,9,h);}},50);
-fetch('/cfg').then(r=>r.json()).then(c=>{C=c;if(!C.memorias){C.memorias=C.estaciones.slice(0,10).map(clave);while(C.memorias.length<10)C.memorias.push(null);}host({c:'fuente',f:C.fuente});C.mini=C.mini||{pos:'ad',tam:1,op:65};mini();sonido();pintar();host({c:'listo'});});
+fetch('/cfg').then(r=>r.json()).then(c=>{C=c;if(!C.memorias){C.memorias=C.estaciones.slice(0,10).map(clave);while(C.memorias.length<10)C.memorias.push(null);}host({c:'fuente',f:C.fuente});C.mini=C.mini||{pos:'ad',tam:1,op:65};mini();sonido();pintar();host({c:'listo'});anuncios('');host({c:'anuncios'});});
 </script></html>

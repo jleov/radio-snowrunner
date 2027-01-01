@@ -21,6 +21,7 @@ Para tener lo último: **Ajustes** y **Buscar actualizaciones**. Tus radios y tu
 - Busca y pone temas de YouTube Music, y también tus listas si iniciás sesión.
 - YouTube con video: se ve en la radio, en chiquito al achicarla o en pantalla completa.
 - Botón para apagar la radio.
+- Bloqueador de anuncios opcional para YouTube, desactivado de fábrica. Al activarlo se descarga [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home) (licencia GPLv3, de Raymond Hill) de su página oficial.
 - Barra de tiempo en YouTube Music y Spotify, para adelantar o retroceder la canción.
 - Mientras jugás queda chica y transparente en una esquina.
 
