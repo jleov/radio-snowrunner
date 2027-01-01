@@ -67,10 +67,12 @@
       }, 1800);
     }, 1500);
   };
-  const cola = () => {
+  // «lado» es la lista que la radio muestra al costado: va aparte para no pisar lo que pidió el celular
+  const mandarCola = (lado, items, error) => lado ? chrome.webview.postMessage({ c: 'ytlista', modo: 'lado', f: sitio, items, error: error || '' }) : lista('cola', items, error);
+  const cola = lado => {
     const q = filas(), x = (e, s) => ((e.querySelector(s) || {}).textContent || '').trim();
     const a = Math.max(0, q.findIndex(f => f.ya));
-    lista('cola', q.map(({ e }, i) => ({ i, titulo: x(e, '.song-title'), artista: x(e, '.byline'), ya: i === a })).slice(a, a + 40));
+    mandarCola(lado, q.map(({ e }, i) => ({ ...(lado ? { id: (e.data || {}).videoId || '' } : {}), i, titulo: x(e, '.song-title'), artista: x(e, '.byline'), ya: i === a })).slice(a, a + 40));
   };
   // ---- YouTube con video: solo se muestra el reproductor, con sus propios controles ----
   const pedir = async (que, mas) => (await fetch('/youtubei/v1/' + que + '?prettyPrint=false', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: ytcfg.get('INNERTUBE_CONTEXT'), ...mas }) })).json();
@@ -100,17 +102,22 @@
     if (v) location.href = '/watch?v=' + v + '&list=' + id; else chrome.webview.postMessage({ c: 'ytaviso', x: 'Esa lista está vacía' });
   };
   let deLista = new Set();
-  const colaVideo = async () => {
-    const id = new URLSearchParams(location.search).get('v'); if (!id) return lista('cola', []);
+  // lo que la página de este video ya tiene cargado; si todavía es del anterior, no sirve
+  const cargado = id => { const d = (document.querySelector('ytd-watch-flexy') || {}).data; return d && d.contents && ((d.currentVideoEndpoint || {}).watchEndpoint || {}).videoId === id ? d.contents : null; };
+  const colaVideo = async lado => {
+    const id = new URLSearchParams(location.search).get('v'); if (!id) return mandarCola(lado, []);
     const suya = new URLSearchParams(location.search).get('list');
     if (suya) try {
-      const l = juntar(await pagina(location.href), 'playlistPanelVideoRenderer').filter(v => v.videoId), tx = o => (o || {}).simpleText || ((o || {}).runs || []).map(r => r.text).join('');
-      if (l.length) { deLista = new Set(l.map(v => v.videoId)); const a = Math.max(0, l.findIndex(v => v.videoId === id)); return lista('cola', l.slice(a, a + 40).map(v => ({ id: v.videoId, titulo: tx(v.title), artista: tx(v.shortBylineText), ya: v.videoId === id }))); }
+      const l = juntar(cargado(id) || await pagina(location.href), 'playlistPanelVideoRenderer').filter(v => v.videoId), tx = o => (o || {}).simpleText || ((o || {}).runs || []).map(r => r.text).join('');
+      if (l.length) { deLista = new Set(l.map(v => v.videoId)); const a = Math.max(0, l.findIndex(v => v.videoId === id)); return mandarCola(lado, l.slice(a, a + 40).map(v => ({ id: v.videoId, titulo: tx(v.title), artista: tx(v.shortBylineText), ya: v.videoId === id }))); }
     } catch (e) {}
     try {
-      const l = juntar((await pedir('next', { videoId: id })).contents, 'lockupViewModel').filter(v => v.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO');
-      lista('cola', l.slice(0, 30).map(v => { const m = (v.metadata || {}).lockupMetadataViewModel || {}, p = juntar(m.metadata, 'metadataParts')[0] || []; return { id: v.contentId, titulo: (m.title || {}).content || '', artista: p[0] && p[0].text ? p[0].text.content : '' }; }));
-    } catch (e) { lista('cola', [], 'No se pudo cargar. Probá de nuevo.'); }
+      const r = cargado(id) || (await pedir('next', { videoId: id })).contents, l = juntar(r, 'lockupViewModel').filter(v => v.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO');
+      // primero el que va a poner el botón Siguiente
+      const b = document.querySelector('.ytp-next-button'), sigue = ((b && b.getAttribute('href') || '').match(/[?&]v=([\w-]{11})/) || [])[1], k = l.findIndex(v => v.contentId === sigue);
+      if (k > 0) l.unshift(l.splice(k, 1)[0]); else if (k < 0 && sigue && sigue !== id) l.unshift({ contentId: sigue, metadata: { lockupMetadataViewModel: { title: { content: b.getAttribute('data-tooltip-text') || 'Video siguiente' } } } });
+      mandarCola(lado, l.slice(0, 30).map(v => { const m = (v.metadata || {}).lockupMetadataViewModel || {}, p = juntar(m.metadata, 'metadataParts')[0] || []; return { id: v.contentId, titulo: (m.title || {}).content || '', artista: p[0] && p[0].text ? p[0].text.content : '' }; }));
+    } catch (e) { mandarCola(lado, [], 'No se pudo cargar. Probá de nuevo.'); }
   };
   if (yv) {
     const estilo = document.createElement('style');
@@ -130,6 +137,8 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
       if (p && !p.querySelector('#rsrX')) { const b = document.createElement('button'); b.id = 'rsrX'; b.textContent = 'Volver a la radio'; b.onclick = e => { e.stopPropagation(); avisa('salir'); }; p.append(b); }
     };
     setInterval(poner, 300);
+    // al terminar sigue con el mismo que muestra la lista
+    document.addEventListener('ended', () => { const id = idAhora(); setTimeout(() => { const p = rep(), b = document.querySelector('.ytp-next-button'); if (quiere && b && p && p.getPlayerState && p.getPlayerState() === 0 && idAhora() === id && !anuncio()) b.click(); }, 1200); }, true);
     addEventListener('keydown', e => { const op = e.key === 'Escape' ? 'salir' : e.key === 'f' && !e.ctrlKey ? 'max' : ''; if (op) { e.preventDefault(); e.stopImmediatePropagation(); avisa(op); } }, true);
     addEventListener('dblclick', e => { if (e.target.closest && e.target.closest('#movie_player')) { e.preventDefault(); e.stopImmediatePropagation(); avisa('max'); } }, true);
   }
@@ -187,6 +196,7 @@ html.rsrmax #rsrX{display:block}html.rsrmax #movie_player.ytp-autohide #rsrX{opa
     if (/^yt(buscar|cola|mias)$/.test(d.t)) pedido = { ytbuscar: 'busca', ytcola: 'cola', ytmias: 'mias' }[d.t];
     if (sitio && d.t === 'ytbuscar') buscar(d.q);
     if (sitio && d.t === 'ytcola') yv ? colaVideo() : cola();
+    if (sitio && d.t === 'ytlado') yv ? colaVideo(true) : cola(true);
     if (yv && d.t === 'max') document.documentElement.classList.toggle('rsrmax', d.v);
     if (yv && d.t === 'clip') { clipHasta = Date.now() + 3000; if (!clipAnda) clipFoto(); }
     if (sitio && d.t === 'pos') irA(+d.v);

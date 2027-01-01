@@ -1,0 +1,48 @@
+/* Los temas de la radio. Cada uno cambia solo estos valores; para agregar otro, copiar un bloque y sumarlo a TEMAS en index.html */
+:root,[data-tema=ambar]{
+ --ac:#ffb547;--acs:#ffbf5e;--tx:#ffc062;--tx2:#eeb257;--tx3:#e0a44c;--ten:#c9964a;--ten2:#b9833a;
+ --pan:#1b1003;--psom:#000;--panel:#141003;--mini:#140c02;--campo:#0d0700;--bord:#8a5f22;--linea:#4a3110;--sel:#3a2408;--hov:#2b1b07;--grab:#6b4512;
+ --marco:linear-gradient(#2a2d30,#16181a 12%,#101213 88%,#08090a);--mbord:#3a3e42;--rot:#b4babd;
+ --te:#d9dcdd;--tep:#ffc062;--t1:#3b4043;--t2:#232628;--tl:#596065;--h1:#4a5054;--h2:#2c3033;--tsom:#000;--vac:#a9b0b4;--apaga:#ff9c7a;--rad:7px;
+ --p1:#1b1d1f;--p2:#34383b;--pi:linear-gradient(145deg,#4a4f53,#1c1e20);--aro:#0a0b0c;--marca:var(--ac);
+ --letra:"Segoe UI",sans-serif;--may:none;--brillo:none;--velo:none}
+/* estéreo japonés: negro brillante, pantalla de puntos verde y aros celestes */
+[data-tema=din]{
+ --ac:#1fd0d6;--acs:#5fe9ee;--tx:#cfe64a;--tx2:#b6cc3e;--tx3:#a9bf3a;--ten:#96aa36;--ten2:#84972f;
+ --pan:#0e1406;--psom:#000;--panel:#0b1006;--mini:#0b1005;--campo:#060903;--bord:#1b8f94;--linea:#26330f;--sel:#20300b;--hov:#162108;--grab:#0f5558;
+ --marco:linear-gradient(#26292c,#0b0c0d 10%,#040505 60%,#101213);--mbord:#2b3134;--rot:#a9c3c5;
+ --te:#d7eeef;--tep:#cfe64a;--t1:#1d2022;--t2:#0b0c0d;--tl:#2f6d70;--h1:#2a3033;--h2:#14181a;--tsom:#000;--vac:#7d9496;--apaga:#ff9580;--rad:5px;
+ --p1:#0c0d0e;--p2:#1e2123;--pi:radial-gradient(circle at 35% 30%,#3a3f42,#0b0c0d 70%);--aro:#1fd0d6;--marca:#1fd0d6;
+ --letra:Consolas,"Lucida Console",monospace;--may:uppercase;--brillo:0 0 7px #a9c02a77;--velo:radial-gradient(#0000 0 1.1px,#0e140699 1.3px) 0 0/3px 3px}
+/* reproductor de PC de los 2000: metal azulado, pantalla negra y verde */
+[data-tema=pc]{
+ --ac:#e3b341;--acs:#1a1a2c;--tx:#00e600;--tx2:#00c800;--tx3:#00b800;--ten:#00c000;--ten2:#c9a84a;
+ --pan:#000;--psom:#000;--panel:#0a0a12;--mini:#05050a;--campo:#000;--bord:#5d5d84;--linea:#2b2b42;--sel:#0000a8;--hov:#15152a;--grab:#e3b341;
+ --marco:linear-gradient(#60607f,#3a3a55 8%,#2c2c42 92%,#1a1a2a);--mbord:#7b7b9c;--rot:#d5d5e6;
+ --te:#1a1a2c;--tep:#1a1a2c;--t1:#d3dbe3;--t2:#93a0ad;--tl:#fff;--h1:#e6ecf2;--h2:#a7b3bf;--tsom:#14141f;--vac:#363d47;--apaga:#7d0a0a;--rad:1px;
+ --p1:#22222f;--p2:#55556f;--pi:linear-gradient(145deg,#d3dbe3,#6f7b88);--aro:#1a1a2a;--marca:#1a1a2c;
+ --letra:"Lucida Console",Consolas,monospace;--may:none;--brillo:none;--velo:repeating-linear-gradient(#0000 0 2px,#0005 2px 3px)}
+/* noche de ciudad: violeta con luces rosa y celeste */
+[data-tema=neon]{
+ --ac:#ff4fc8;--acs:#ff8fdd;--tx:#6ff0ff;--tx2:#ff9be2;--tx3:#c9a6ff;--ten:#b79be8;--ten2:#a98ae0;
+ --pan:#140528;--psom:#07010f;--panel:#12052a;--mini:#13052a;--campo:#0a0218;--bord:#8a3fc4;--linea:#3a1a66;--sel:#3c1068;--hov:#260b48;--grab:#8a1f76;
+ --marco:linear-gradient(135deg,#35115e,#1a0a36 35%,#12082a 65%,#3a0f55);--mbord:#7a35b8;--rot:#d3bdf5;
+ --te:#efe2ff;--tep:#efe2ff;--t1:#472079;--t2:#260f4a;--tl:#8b55cf;--h1:#5a2a96;--h2:#33155f;--tsom:#0a0218;--vac:#b6a0d8;--apaga:#ff8f9f;--rad:20px;
+ --p1:#1f0c3d;--p2:#4a217e;--pi:linear-gradient(145deg,#7434b8,#250d49);--aro:#ff4fc8;--marca:#6ff0ff;
+ --letra:"Segoe UI",sans-serif;--may:none;--brillo:0 0 14px #2fd8ffaa;--velo:none}
+/* radio antigua de mesa: nogal, bronce y dial color crema */
+[data-tema=madera]{
+ --ac:#a8321a;--acs:#96280f;--tx:#3b2110;--tx2:#5a3719;--tx3:#694420;--ten:#6b4826;--ten2:#7a4f24;
+ --pan:#f1dfb4;--psom:#a67b3c;--panel:#ecd9ac;--mini:#f1dfb4;--campo:#fff6dc;--bord:#9c7238;--linea:#cdb07a;--sel:#dcc086;--hov:#e3cb97;--grab:#d9a25e;
+ --marco:repeating-linear-gradient(92deg,#0000 0 9px,#2a10071f 9px 11px,#0000 11px 23px,#ffcf8f12 23px 25px),linear-gradient(#8a5028,#6b3a1a 20%,#5a2f14 80%,#3f1f0c);--mbord:#3a1c0a;--rot:#f6e3bd;
+ --te:#3b2110;--tep:#3b2110;--t1:#fbf0d3;--t2:#d9c293;--tl:#fffaf0;--h1:#fff8e4;--h2:#e6d2a6;--tsom:#2c1406;--vac:#61502f;--apaga:#96280f;--rad:9px;
+ --p1:#7a5520;--p2:#c79a4c;--pi:radial-gradient(circle at 35% 30%,#f7dc9a,#a87a2e 75%);--aro:#3a1c0a;--marca:#3b2110;
+ --letra:Georgia,"Times New Roman",serif;--may:none;--brillo:none;--velo:none}
+/* aluminio claro con pantalla azul */
+[data-tema=hielo]{
+ --ac:#3aa0ff;--acs:#0a55b5;--tx:#e6f4ff;--tx2:#b9dcff;--tx3:#a3cffb;--ten:#b4d6f8;--ten2:#8dbdf0;
+ --pan:#0a2f73;--psom:#041a45;--panel:#0b2c69;--mini:#0a2b68;--campo:#06204f;--bord:#4d8fdd;--linea:#24529a;--sel:#1a55ad;--hov:#133f86;--grab:#8cc4ff;
+ --marco:linear-gradient(#fbfcfd,#d5dbe1 15%,#c3cad1 85%,#9fa8b1);--mbord:#8d979f;--rot:#37424c;
+ --te:#1f2a34;--tep:#1f2a34;--t1:#fff;--t2:#cfd6dd;--tl:#fff;--h1:#fff;--h2:#dfe5ea;--tsom:#6c7782;--vac:#525c66;--apaga:#a81f18;--rad:12px;
+ --p1:#aab3bc;--p2:#dde3e8;--pi:linear-gradient(145deg,#fff,#aeb8c1);--aro:#7c8790;--marca:#0a6ae0;
+ --letra:"Segoe UI",sans-serif;--may:none;--brillo:0 0 10px #7ec3ff66;--velo:none}

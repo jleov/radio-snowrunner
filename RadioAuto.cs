@@ -25,7 +25,7 @@ using Windows.Media.Control;
 [assembly: System.Reflection.AssemblyVersion(Programa.Version)]
 
 static class Programa {
-  public const string Version = "1.6.0"; // la cambia publicar.ps1
+  public const string Version = "1.7.0"; // la cambia publicar.ps1
   public static string Base = AppDomain.CurrentDomain.BaseDirectory, Datos = Path.Combine(Base, "datos");
   public static bool Prueba, Visible, Chica /* la abre el Deck mientras se juega */; public static int Intento;
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -85,6 +85,7 @@ class Servidor {
     if (host != "127.0.0.1:" + Puerto) { Cab(s, "403 Forbidden", "text/plain", 0); return; }
     if (ruta == "/") Mandar(s, "text/html; charset=utf-8", File.ReadAllBytes(Path.Combine(Programa.Base, "ui", "index.html")));
     else if (ruta == "/cabina.js") Mandar(s, "text/javascript; charset=utf-8", File.ReadAllBytes(Path.Combine(Programa.Base, "ui", "cabina.js")));
+    else if (ruta == "/temas.css") Mandar(s, "text/css; charset=utf-8", File.ReadAllBytes(Path.Combine(Programa.Base, "ui", "temas.css")));
     else if (ruta == "/cfg") Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Cfg()));
     else if (ruta == "/estado" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Estado));
     else if (ruta == "/lista" && deck) Mandar(s, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Lista));
@@ -242,7 +243,7 @@ class Radio : Form {
   readonly Servidor srv = new Servidor(); readonly Spotify sp = new Spotify(); Camara cam; volatile int dentroJuego = -1; readonly NotifyIcon icono;
   readonly JavaScriptSerializer js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
   readonly string rutaCfg = Path.Combine(Programa.Datos, "config.json"); volatile string cfg;
-  object sonido; IntPtr juego; uint pidJuego; float dpi; bool webLista; object pendiente; bool chica, eraMia; string miniPos = "ad"; double miniTam = 1, miniOp = .65; Point lugar; bool f9; volatile bool listo; int mandoAntes, sinMando, mantiene; readonly Dictionary<int, bool> antes = new Dictionary<int, bool>();
+  object sonido; IntPtr juego; uint pidJuego; float dpi; bool webLista, porMandar; object pendiente; bool chica, eraMia; string miniPos = "ad"; double miniTam = 1, miniOp = .65; Point lugar; bool f9; volatile bool listo; int mandoAntes, sinMando, mantiene; readonly Dictionary<int, bool> antes = new Dictionary<int, bool>();
   int volSpotify = -1, volNuevo = -1;
 
   public Radio() {
@@ -325,8 +326,11 @@ class Radio : Form {
         case "yt": // búsqueda, cola o tema elegido
           var pedido = new { t = x("op"), q = x("q") }; if (x("op") == "ytbuscar" || x("op") == "ytcola" || x("op") == "ytmias") srv.Lista = "{\"modo\":\"buscando\",\"items\":[]}";
           var lugarYt = x("f") == "ytv" ? "https://www.youtube.com/" : YT;
-          if (webUrl == lugarYt && webLista) AWeb(pedido); else { pendiente = pedido; await AbrirWeb(lugarYt); }
+          if (webUrl == lugarYt && webLista && !porMandar) AWeb(pedido); else if (webUrl == lugarYt && porMandar) pendiente = pedido; // recién abierta: vale lo último que se pidió
+          else { pendiente = pedido; await AbrirWeb(lugarYt); }
           break;
+        case "ytlado": if (webUrl == (x("f") == "ytv" ? "https://www.youtube.com/" : YT) && webLista) AWeb(new { t = "ytlado" }); break;
+        case "lista": Lado((bool)d["si"]); break;
         case "ytentrar": case "ytsalir": await Cuenta(x("c") == "ytentrar", x("f") == "ytv" ? "https://www.youtube.com/" : YT); break;
         case "anuncios": await PonerAnuncios(d.ContainsKey("si") ? (bool?)d["si"] : null); break;
         case "buscarver": case "instalarver": {
@@ -428,9 +432,9 @@ class Radio : Form {
         else if ((string)d["c"] == "ytaviso") { d["t"] = "ytaviso"; Ui(d); }
         else if ((string)d["c"] == "nota") Programa.Log(Convert.ToString(d["x"]));
         else if ((string)d["c"] == "tiempo") { d.Remove("c"); d["t"] = "tiempo"; Ui(d); }
-        else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && webUrl.Contains("youtube.com")) { var q = pendiente; pendiente = null; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => AWeb(q)))); } }
+        else if ((string)d["c"] == "weblista") { webLista = true; if (sonido != null) AWeb(sonido); if (pendiente != null && !porMandar && webUrl.Contains("youtube.com")) { porMandar = true; Task.Delay(1500).ContinueWith(_ => BeginInvoke((Action)(() => { var q = pendiente; pendiente = null; porMandar = false; if (q != null) AWeb(q); }))); } }
         else if ((string)d["c"] == "ytsesion") { if (entrando && (bool)d["si"]) FinCuenta(); d["t"] = "ytsesion"; Ui(d); }
-        else if ((string)d["c"] == "ytlista") { d.Remove("c"); srv.Lista = js.Serialize(d); d["t"] = "ytlista"; Ui(d); } else if ((string)d["c"] == "web") { d["t"] = "web"; d.Remove("c"); Ui(d); }
+        else if ((string)d["c"] == "ytlista") { d.Remove("c"); if ((string)d["modo"] != "lado") srv.Lista = js.Serialize(d); d["t"] = "ytlista"; Ui(d); } else if ((string)d["c"] == "web") { d["t"] = "web"; d.Remove("c"); Ui(d); }
       };
       await c.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(Path.Combine(Programa.Base, "ui", "cabina.js")) + "\n" + File.ReadAllText(Path.Combine(Programa.Base, "ui", "web.js")));
   }
@@ -454,9 +458,17 @@ class Radio : Form {
     if (miniPos == "no") Hide(); else Show();
     AcomodarVideo();
   }
+  // la lista al costado: la ventana crece a la derecha y, si no entra en la pantalla, se corre lo justo; al cerrarla vuelve
+  bool lado; int corrida; Point corridaA; Size Grande { get { return new Size((int)((lado ? 1160 : 860) * dpi), (int)(400 * dpi)); } }
+  void Lado(bool si) {
+    if (si == lado) return; lado = si; var l = chica ? lugar : Location; var b = Screen.FromPoint(new Point(l.X + (int)(430 * dpi), l.Y + 50)).WorkingArea;
+    if (si) { corrida = Programa.Prueba && !Programa.Visible ? 0 : Math.Max(0, Math.Min(l.X - b.Left, l.X + Grande.Width - b.Right)); l.X -= corrida; corridaA = l; } else { if (l == corridaA) l.X += corrida; corrida = 0; } // si la arrastraron, se queda donde está
+    if (chica) { lugar = l; return; }
+    Region = null; Location = l; Size = Grande; Redondear(36); AcomodarVideo();
+  }
   void Achicar() { if (max) { max = false; AWeb(new { t = "max", v = false }); } if (!chica) { chica = true; lugar = Location; Ui(new { t = "vista", mini = true }); Acomodar(); } if (juego != IntPtr.Zero && !Programa.Prueba) SetForegroundWindow(juego); }
   void Abrir() {
-    if (chica) { chica = false; SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) & ~0x08000020); Opacity = 1; Region = null; Size = new Size((int)(860 * dpi), (int)(400 * dpi)); Location = lugar; Redondear(36); Ui(new { t = "vista", mini = false }); }
+    if (chica) { chica = false; SetWindowLong(Handle, -20, GetWindowLong(Handle, -20) & ~0x08000020); Opacity = 1; Region = null; Size = Grande; Location = lugar; Redondear(36); Ui(new { t = "vista", mini = false }); }
     Show(); AcomodarVideo(); Activate(); ui.Focus();
   }
   void Alternar() { if (max) Maximizar(false); else if (chica) Abrir(); else Achicar(); }
